@@ -60,7 +60,10 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
             : 'Waktunya sesi belajar harian JLPT N2 di N2 Jago!';
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           try {
-            new Notification('Pengingat Belajar N2 Jago', {body, icon: '/pwa-192x192.png'});
+            new Notification('Pengingat Belajar N2 Jago', {
+              body,
+              icon: `${import.meta.env.BASE_URL}pwa-192x192.png`,
+            });
           } catch {
             notifyRef.current(body, 'info');
           }
