@@ -1,0 +1,643 @@
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {AlertTriangle, CheckCircle2, Clock, Headphones, Play, ShieldAlert, Square, Trophy} from 'lucide-react';
+import {DIAGNOSTIC_BANK, DOKKAI_PASSAGES, LISTENING_QUESTIONS} from '../data';
+import type {AppState, DiagnosticQuestion, DokkaiPassage, ListeningQuestion, MockExamRecord} from '../types';
+import {calculateJlptScore} from '../utils/jlptScoring';
+import {shuffleArray, shuffleOptions} from '../utils/shuffle';
+import {speakDialogue, stopSpeaking} from '../utils/tts';
+import {RubyText} from './ShellComponents';
+
+type MockStage = 'intro' | 'sec1' | 'sec2' | 'sec3' | 'result';
+
+interface ShuffledDiag extends DiagnosticQuestion {
+  shuffled: ReturnType<typeof shuffleOptions>;
+}
+
+interface ShuffledDokkai {
+  passage: DokkaiPassage;
+  qs: (DokkaiPassage['qs'][number] & {shuffled: ReturnType<typeof shuffleOptions>})[];
+}
+
+interface ShuffledListening extends ListeningQuestion {
+  shuffled: ReturnType<typeof shuffleOptions>;
+}
+
+const SECTION_TIMERS: Record<'sec1' | 'sec2' | 'sec3', number> = {
+  sec1: 15 * 60, // 15 min Language Knowledge (15 items)
+  sec2: 18 * 60, // 18 min Reading (3 passages)
+  sec3: 12 * 60, // 12 min Listening (6 items across all 4 types)
+};
+
+export function MockExamView({
+  state,
+  onFinishMock,
+}: {
+  state: AppState;
+  onFinishMock: (record: MockExamRecord, wrongCardIds: string[]) => void;
+}) {
+  const [stage, setStage] = useState<MockStage>('intro');
+  const [sec1Items, setSec1Items] = useState<ShuffledDiag[]>([]);
+  const [sec2Items, setSec2Items] = useState<ShuffledDokkai[]>([]);
+  const [sec3Items, setSec3Items] = useState<ShuffledListening[]>([]);
+
+  const [sec1Ans, setSec1Ans] = useState<Record<string, number>>({});
+  const [sec2Ans, setSec2Ans] = useState<Record<string, number>>({});
+  const [sec3Ans, setSec3Ans] = useState<Record<string, number>>({});
+  const [sec3Plays, setSec3Plays] = useState<Record<string, number>>({});
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [rate, setRate] = useState<0.8 | 1.0>(1.0);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [startedAt, setStartedAt] = useState(0);
+  const [resultSummary, setResultSummary] = useState<{
+    record: MockExamRecord;
+    breakdown: ReturnType<typeof calculateJlptScore>;
+    wrongIds: string[];
+  } | null>(null);
+
+  const cancelAudioRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      cancelAudioRef.current?.();
+      stopSpeaking();
+    };
+  }, []);
+
+  // Independent section countdown timer
+  useEffect(() => {
+    if (stage !== 'sec1' && stage !== 'sec2' && stage !== 'sec3') return;
+    if (secondsLeft <= 0) {
+      if (stage === 'sec1') startSection('sec2');
+      else if (stage === 'sec2') startSection('sec3');
+      else finishExam();
+      return;
+    }
+    const t = window.setInterval(() => {
+      setSecondsLeft((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, secondsLeft]);
+
+  const startExam = () => {
+    const seed = Date.now();
+    const n2Lang = shuffleArray(
+      DIAGNOSTIC_BANK.filter((q) => q.lv === state.examGoal.targetLevel)
+    ).slice(0, 15);
+    const s1: ShuffledDiag[] = n2Lang.map((q, i) => ({
+      ...q,
+      shuffled: shuffleOptions(q.opts, q.a, `mock_s1_${seed}_${i}`),
+    }));
+
+    // Pick 3 diverse Dokkai passages (Pendek + Menengah/Panjang + Perbandingan/Informasi)
+    const p1 = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Pendek'))[0];
+    const p2 = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Menengah' || p.lv === 'Panjang'))[0];
+    const p3 = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Perbandingan' || p.lv === 'Informasi'))[0];
+    const s2: ShuffledDokkai[] = [p1, p2, p3].filter(Boolean).map((passage, pIdx) => ({
+      passage,
+      qs: passage.qs.map((q, qIdx) => ({
+        ...q,
+        shuffled: shuffleOptions(q.opts, q.a, `mock_s2_${seed}_${pIdx}_${qIdx}`),
+      })),
+    }));
+
+    // Pick 6 Listening items covering all 4 official JLPT types
+    const s3Pool = [
+      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'kadai')).slice(0, 2),
+      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'point')).slice(0, 2),
+      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'gaiyou')).slice(0, 1),
+      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'sokuji')).slice(0, 1),
+    ];
+    const s3: ShuffledListening[] = s3Pool.map((item, i) => ({
+      ...item,
+      shuffled: shuffleOptions(item.opts, item.a, `mock_s3_${seed}_${i}`),
+    }));
+
+    setSec1Items(s1);
+    setSec2Items(s2);
+    setSec3Items(s3);
+    setSec1Ans({});
+    setSec2Ans({});
+    setSec3Ans({});
+    setSec3Plays({});
+    setResultSummary(null);
+    setStartedAt(Date.now());
+    setSecondsLeft(SECTION_TIMERS.sec1);
+    setStage('sec1');
+  };
+
+  const startSection = (next: 'sec2' | 'sec3') => {
+    cancelAudioRef.current?.();
+    stopSpeaking();
+    setPlayingId(null);
+    setSecondsLeft(SECTION_TIMERS[next]);
+    setStage(next);
+  };
+
+  const finishExam = () => {
+    cancelAudioRef.current?.();
+    stopSpeaking();
+    setPlayingId(null);
+
+    const wrongIds: string[] = [];
+
+    let s1Correct = 0;
+    for (const q of sec1Items) {
+      if (sec1Ans[q.id] === q.shuffled.correctIndex) s1Correct += 1;
+      else if (q.tags && q.tags.length > 0) wrongIds.push(...q.tags);
+      else wrongIds.push(q.id);
+    }
+
+    let s2Correct = 0;
+    let s2Total = 0;
+    for (const block of sec2Items) {
+      block.qs.forEach((q, qIdx) => {
+        s2Total += 1;
+        const key = `${block.passage.id}_${qIdx}`;
+        if (sec2Ans[key] === q.shuffled.correctIndex) s2Correct += 1;
+        else wrongIds.push(`dokkai_${key}`);
+      });
+    }
+
+    let s3Correct = 0;
+    for (const q of sec3Items) {
+      if (sec3Ans[q.id] === q.shuffled.correctIndex) s3Correct += 1;
+      else wrongIds.push(q.id);
+    }
+
+    const breakdown = calculateJlptScore(
+      {correct: s1Correct, total: sec1Items.length},
+      {correct: s2Correct, total: s2Total},
+      {correct: s3Correct, total: sec3Items.length},
+      state.examGoal.targetLevel
+    );
+
+    const uniqueWrong = Array.from(new Set(wrongIds));
+    const record: MockExamRecord = {
+      id: `mock_${Date.now()}`,
+      date: new Date().toISOString().slice(0, 10),
+      langScore: breakdown.langScore,
+      readingScore: breakdown.readingScore,
+      listeningScore: breakdown.listeningScore,
+      totalScore: breakdown.totalScore,
+      passed: breakdown.passed,
+      durationSec: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
+      wrongCount: uniqueWrong.length,
+    };
+
+    setResultSummary({record, breakdown, wrongIds: uniqueWrong});
+    setStage('result');
+    onFinishMock(record, uniqueWrong);
+  };
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const playListeningMock = (item: ShuffledListening) => {
+    if (playingId === item.id) {
+      cancelAudioRef.current?.();
+      setPlayingId(null);
+      return;
+    }
+    const used = sec3Plays[item.id] || 0;
+    if (used >= 1) return; // Official JLPT strict 1x play limit in Mock Exam!
+    setSec3Plays((p) => ({...p, [item.id]: used + 1}));
+    setPlayingId(item.id);
+    cancelAudioRef.current = speakDialogue(item.lines, {
+      rate,
+      onComplete: () => setPlayingId(null),
+    });
+  };
+
+  const totalSec2Qs = useMemo(
+    () => sec2Items.reduce((sum, b) => sum + b.qs.length, 0),
+    [sec2Items]
+  );
+
+  if (stage === 'intro') {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="text-xs font-semibold tracking-wider text-sky-600 uppercase dark:text-sky-400">
+            Simulasi Resmi 3 Bagian (Skala 180 Poin)
+          </div>
+          <h2 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">
+            Mock Exam JLPT {state.examGoal.targetLevel} (<span className="jp">模擬試験</span>)
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+            Terdiri dari 3 bagian dengan timer terpisah, skala nilai 0–60 per bagian (total 180), dan batas kelulusan resmi JLPT ({state.examGoal.targetLevel === 'N2' ? '≥90/180' : '≥95/180'} serta tiap bagian ≥19/60). Semua soal yang salah otomatis dimasukkan ke antrean SRS!
+          </p>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+              <div className="jp text-xs font-bold text-slate-900 dark:text-white">
+                1. 言語知識 (文字・語彙・文法)
+              </div>
+              <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
+                15 soal · 15 menit · Skala 0–60
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+              <div className="jp text-xs font-bold text-slate-900 dark:text-white">
+                2. 読解 (Reading)
+              </div>
+              <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
+                3 bacaan multi-format · 18 menit · Skala 0–60
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+              <div className="jp text-xs font-bold text-slate-900 dark:text-white">
+                3. 聴解 (Listening)
+              </div>
+              <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
+                6 soal (4 tipe JLPT) · 1x putar · 12 menit
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={startExam}
+              className="rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-700"
+            >
+              Mulai Mock Exam Sekarang
+            </button>
+            <span className="text-xs text-slate-500 tabular dark:text-slate-400">
+              Riwayat ujian: {state.mockHistory.length}x · Skor tertinggi: {state.records.bestMockScore}/180
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (stage === 'result' && resultSummary) {
+    const {breakdown, wrongIds} = resultSummary;
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+            <div>
+              <div className="flex items-center gap-2">
+                {breakdown.passed ? (
+                  <Trophy className="h-5 w-5 text-emerald-600" />
+                ) : (
+                  <ShieldAlert className="h-5 w-5 text-rose-600" />
+                )}
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  {breakdown.passed ? 'ESTIMASI LULUS JLPT' : 'BELUM MEMENUHI BATAS LULUS'}
+                </h2>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {breakdown.gradeLabel} · Syarat lulus: Total ≥{breakdown.passThreshold}/180 &amp; tiap bagian ≥{breakdown.sectionalThreshold}/60
+              </p>
+            </div>
+            <div className="text-right tabular">
+              <div className="text-3xl font-extrabold text-slate-900 dark:text-white">
+                {breakdown.totalScore}
+                <span className="text-base font-medium text-slate-400"> / 180</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {[
+              {label: '言語知識 (Bahasa)', score: breakdown.langScore, ok: breakdown.langPassed},
+              {label: '読解 (Membaca)', score: breakdown.readingScore, ok: breakdown.readingPassed},
+              {label: '聴解 (Menyimak)', score: breakdown.listeningScore, ok: breakdown.listeningPassed},
+            ].map((s) => (
+              <div
+                key={s.label}
+                className={`rounded-lg border p-3.5 ${
+                  s.ok
+                    ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/30 dark:bg-emerald-500/10'
+                    : 'border-rose-200 bg-rose-50/50 dark:border-rose-500/30 dark:bg-rose-500/10'
+                }`}
+              >
+                <div className="jp text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  {s.label}
+                </div>
+                <div className="mt-1 flex items-baseline justify-between tabular">
+                  <span className="text-2xl font-bold text-slate-900 dark:text-white">
+                    {s.score}/60
+                  </span>
+                  <span
+                    className={`text-xs font-bold ${
+                      s.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
+                    }`}
+                  >
+                    {s.ok ? '✓ Lolos (≥19)' : '✗ Di bawah 19'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4 flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-600" />
+            <span>
+              {wrongIds.length > 0
+                ? `${wrongIds.length} butir yang salah otomatis dimasukkan ke antrean SRS jatuh tempo hari ini.`
+                : 'Sempurna! Tidak ada jawaban salah pada simulasi ini.'}
+            </span>
+          </div>
+
+          <div className="mt-5 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setStage('intro')}
+              className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white dark:bg-sky-600"
+            >
+              Kembali ke Menu Mock Exam
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-4">
+      {/* Section Header + Independent Countdown Timer */}
+      <div className="sticky top-16 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 px-4 py-3 shadow-xs backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+        <div>
+          <div className="text-xs font-bold text-sky-700 dark:text-sky-400">
+            {stage === 'sec1'
+              ? 'Bagian 1 / 3 · 言語知識 (文字・語彙・文法)'
+              : stage === 'sec2'
+                ? 'Bagian 2 / 3 · 読解 (Reading)'
+                : 'Bagian 3 / 3 · 聴解 (Listening — 1x Putar)'}
+          </div>
+          <div className="text-[11px] text-slate-500 tabular dark:text-slate-400">
+            Terjawab:{' '}
+            {stage === 'sec1'
+              ? `${Object.keys(sec1Ans).length}/${sec1Items.length}`
+              : stage === 'sec2'
+                ? `${Object.keys(sec2Ans).length}/${totalSec2Qs}`
+                : `${Object.keys(sec3Ans).length}/${sec3Items.length}`}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div
+            className={`mono flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-bold ${
+              secondsLeft <= 120
+                ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300'
+                : 'border-slate-200 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white'
+            }`}
+          >
+            <Clock className="h-4 w-4" />
+            <span>{formatTimer(secondsLeft)}</span>
+          </div>
+
+          {stage === 'sec1' && (
+            <button
+              type="button"
+              onClick={() => startSection('sec2')}
+              className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+            >
+              Lanjut ke 読解 →
+            </button>
+          )}
+          {stage === 'sec2' && (
+            <button
+              type="button"
+              onClick={() => startSection('sec3')}
+              className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+            >
+              Lanjut ke 聴解 →
+            </button>
+          )}
+          {stage === 'sec3' && (
+            <button
+              type="button"
+              onClick={finishExam}
+              className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              Selesai &amp; Hitung Skor
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* SECTION 1: Language Knowledge */}
+      {stage === 'sec1' && (
+        <div className="space-y-3">
+          {sec1Items.map((q, idx) => (
+            <div
+              key={q.id}
+              className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Soal {idx + 1} · {q.type}
+              </div>
+              <p className="jp mt-1 text-sm font-bold text-slate-900 dark:text-white">{q.q}</p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {q.shuffled.options.map((opt, oIdx) => {
+                  const selected = sec1Ans[q.id] === oIdx;
+                  return (
+                    <button
+                      key={oIdx}
+                      type="button"
+                      onClick={() => setSec1Ans((a) => ({...a, [q.id]: oIdx}))}
+                      className={`jp rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${
+                        selected
+                          ? 'border-sky-600 bg-sky-50 text-sky-900 dark:border-sky-400 dark:bg-sky-500/15 dark:text-sky-200'
+                          : 'border-slate-200 text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {String.fromCharCode(65 + oIdx)}. {opt}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* SECTION 2: Reading */}
+      {stage === 'sec2' && (
+        <div className="space-y-5">
+          {sec2Items.map((block, bIdx) => (
+            <div
+              key={block.passage.id}
+              className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="text-xs font-bold text-sky-700 dark:text-sky-400">
+                Bacaan {bIdx + 1} · {block.passage.lv} ({block.passage.kind})
+              </div>
+              <h3 className="jp mt-1 text-base font-bold text-slate-900 dark:text-white">
+                {block.passage.title}
+              </h3>
+
+              <div className="mt-3 space-y-2.5 text-sm leading-7 text-slate-800 dark:text-slate-200">
+                {block.passage.paras.map((p, i) => (
+                  <p key={i}>
+                    <RubyText html={p} showFurigana={state.furigana.dokkai} />
+                  </p>
+                ))}
+                {block.passage.parasB && (
+                  <div className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
+                    <div className="mb-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                      {block.passage.labelB || 'Teks B'}
+                    </div>
+                    {block.passage.parasB.map((p, i) => (
+                      <p key={i}>
+                        <RubyText html={p} showFurigana={state.furigana.dokkai} />
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {block.passage.infoTable && (
+                <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
+                  <table className="jp w-full text-left text-xs">
+                    <thead className="bg-slate-100 dark:bg-slate-800">
+                      <tr>
+                        {block.passage.infoTable.headers.map((h) => (
+                          <th key={h} className="px-2.5 py-1.5 font-bold">
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {block.passage.infoTable.rows.map((r, ri) => (
+                        <tr key={ri}>
+                          {r.map((c, ci) => (
+                            <td key={ci} className="px-2.5 py-1.5">
+                              {c}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+                {block.qs.map((q, qIdx) => {
+                  const key = `${block.passage.id}_${qIdx}`;
+                  return (
+                    <div key={key} className="space-y-2">
+                      <p className="jp text-xs font-bold text-slate-900 dark:text-white">
+                        問{qIdx + 1}. {q.q}
+                      </p>
+                      <div className="space-y-1.5">
+                        {q.shuffled.options.map((opt, oIdx) => {
+                          const selected = sec2Ans[key] === oIdx;
+                          return (
+                            <button
+                              key={oIdx}
+                              type="button"
+                              onClick={() => setSec2Ans((a) => ({...a, [key]: oIdx}))}
+                              className={`jp block w-full rounded-lg border px-3 py-2 text-left text-xs font-medium ${
+                                selected
+                                  ? 'border-sky-600 bg-sky-50 text-sky-900 dark:border-sky-400 dark:bg-sky-500/15 dark:text-sky-200'
+                                  : 'border-slate-200 text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {String.fromCharCode(65 + oIdx)}. {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* SECTION 3: Listening (1x replay limit) */}
+      {stage === 'sec3' && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <span className="flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="h-4 w-4" />
+              Mode Ujian Listening: setiap audio hanya dapat diputar 1 kali seperti ujian JLPT asli.
+            </span>
+            <div className="flex items-center gap-1">
+              <span>Kecepatan:</span>
+              {([0.8, 1.0] as const).map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => setRate(spd)}
+                  className={`rounded px-2 py-0.5 font-bold ${
+                    rate === spd ? 'bg-amber-800 text-white' : 'bg-white/70 text-amber-900'
+                  }`}
+                >
+                  {spd}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {sec3Items.map((item, idx) => {
+            const playsUsed = sec3Plays[item.id] || 0;
+            const isPlaying = playingId === item.id;
+            return (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+                    <Headphones className="h-4 w-4 text-sky-600" />
+                    <span>
+                      Soal {idx + 1} · {item.typeLabel}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!isPlaying && playsUsed >= 1}
+                    onClick={() => playListeningMock(item)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                    <span>
+                      {isPlaying ? 'Stop' : playsUsed >= 1 ? 'Sudah Diputar (1/1)' : 'Putar Audio (1x)'}
+                    </span>
+                  </button>
+                </div>
+
+                <p className="jp mt-2 text-xs text-slate-600 dark:text-slate-400">{item.situation}</p>
+                <p className="jp mt-1.5 text-sm font-bold text-slate-900 dark:text-white">{item.q}</p>
+
+                <div className="mt-3 space-y-1.5">
+                  {item.shuffled.options.map((opt, oIdx) => {
+                    const selected = sec3Ans[item.id] === oIdx;
+                    return (
+                      <button
+                        key={oIdx}
+                        type="button"
+                        onClick={() => setSec3Ans((a) => ({...a, [item.id]: oIdx}))}
+                        className={`jp block w-full rounded-lg border px-3 py-2 text-left text-xs font-medium ${
+                          selected
+                            ? 'border-sky-600 bg-sky-50 text-sky-900 dark:border-sky-400 dark:bg-sky-500/15 dark:text-sky-200'
+                            : 'border-slate-200 text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {String.fromCharCode(65 + oIdx)}. {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

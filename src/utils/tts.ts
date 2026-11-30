@@ -1,0 +1,209 @@
+import type {DialogueLine} from '../types';
+
+export function isTtsSupported(): boolean {
+  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+}
+
+function pickJapaneseVoices(): {
+  female: SpeechSynthesisVoice | null;
+  male: SpeechSynthesisVoice | null;
+  narrator: SpeechSynthesisVoice | null;
+} {
+  if (!isTtsSupported()) return {female: null, male: null, narrator: null};
+  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('ja'));
+  if (voices.length === 0) return {female: null, male: null, narrator: null};
+
+  const female =
+    voices.find((v) => /kyoko|haruka|nanami|ayumi|o-ren|female|google 日本語/i.test(v.name)) ||
+    voices[0];
+  const male =
+    voices.find((v) => /otoya|ichiro|keita|hattori|male/i.test(v.name)) ||
+    voices.find((v) => v !== female) ||
+    voices[0];
+  const narrator = voices[0];
+  return {female, male, narrator};
+}
+
+let fallbackAudio: HTMLAudioElement | null = null;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+
+function playGoogleTtsFallback(text: string, rate = 0.95, onEnd?: () => void): boolean {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+    onEnd?.();
+    return false;
+  }
+  try {
+    if (fallbackAudio) {
+      fallbackAudio.pause();
+      fallbackAudio = null;
+    }
+    const audio = new Audio(
+      `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=ja&dt=t&q=${encodeURIComponent(text)}`
+    );
+    audio.playbackRate = Math.max(0.6, Math.min(1.4, rate));
+    if (onEnd) {
+      audio.onended = onEnd;
+      audio.onerror = onEnd;
+    }
+    fallbackAudio = audio;
+    audio.play().catch(() => {
+      onEnd?.();
+    });
+    return true;
+  } catch {
+    onEnd?.();
+    return false;
+  }
+}
+
+export function stopSpeaking(): void {
+  activeUtterance = null;
+  if (fallbackAudio) {
+    try {
+      fallbackAudio.pause();
+    } catch {
+      // Ignore pause error
+    }
+    fallbackAudio = null;
+  }
+  if (!isTtsSupported()) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // Ignore synthesis cancel errors
+  }
+}
+
+export function speakJapanese(
+  text: string,
+  options?: {rate?: number; pitch?: number; speaker?: 'F' | 'M' | 'N'; onEnd?: () => void}
+): boolean {
+  stopSpeaking();
+  const clean = text
+    .replace(/<rt>.*?<\/rt>/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/[()（）]/g, '')
+    .trim();
+  if (!clean) {
+    options?.onEnd?.();
+    return false;
+  }
+
+  const rate = options?.rate ?? 0.92;
+  if (!isTtsSupported()) {
+    return playGoogleTtsFallback(clean, rate, options?.onEnd);
+  }
+
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = 'ja-JP';
+  u.rate = rate;
+
+  const {female, male, narrator} = pickJapaneseVoices();
+  const speaker = options?.speaker ?? 'N';
+  if (speaker === 'F') {
+    if (female) u.voice = female;
+    u.pitch = options?.pitch ?? 1.12;
+  } else if (speaker === 'M') {
+    if (male) u.voice = male;
+    u.pitch = options?.pitch ?? 0.84;
+  } else {
+    if (narrator) u.voice = narrator;
+    u.pitch = options?.pitch ?? 1.0;
+  }
+
+  activeUtterance = u;
+  let started = false;
+  u.onstart = () => {
+    started = true;
+  };
+  u.onend = () => {
+    options?.onEnd?.();
+  };
+  u.onerror = () => {
+    if (!started) {
+      playGoogleTtsFallback(clean, rate, options?.onEnd);
+    } else {
+      options?.onEnd?.();
+    }
+  };
+
+  try {
+    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+    window.speechSynthesis.speak(u);
+    if (!female && !male && !narrator) {
+      setTimeout(() => {
+        if (activeUtterance === u && !started && !window.speechSynthesis.speaking) {
+          playGoogleTtsFallback(clean, rate, options?.onEnd);
+        }
+      }, 550);
+    }
+  } catch {
+    return playGoogleTtsFallback(clean, rate, options?.onEnd);
+  }
+  return true;
+}
+
+/**
+ * Plays a multi-speaker JLPT listening dialogue sequentially with distinct voice/pitch
+ * per speaker (`F` female, `M` male, `N` narrator) and configurable speed (0.8x / 1.0x).
+ */
+export function speakDialogue(
+  lines: readonly DialogueLine[],
+  options: {
+    rate: number;
+    onLineStart?: (index: number) => void;
+    onComplete?: () => void;
+  }
+): () => void {
+  if (!isTtsSupported() || lines.length === 0) {
+    options.onComplete?.();
+    return () => {};
+  }
+
+  stopSpeaking();
+  let cancelled = false;
+  const {female, male, narrator} = pickJapaneseVoices();
+
+  const playNext = (idx: number) => {
+    if (cancelled) return;
+    if (idx >= lines.length) {
+      options.onComplete?.();
+      return;
+    }
+
+    options.onLineStart?.(idx);
+    const line = lines[idx];
+    const u = new SpeechSynthesisUtterance(line.text);
+    u.lang = 'ja-JP';
+    u.rate = options.rate;
+
+    if (line.speaker === 'F') {
+      if (female) u.voice = female;
+      u.pitch = 1.14;
+    } else if (line.speaker === 'M') {
+      if (male) u.voice = male;
+      u.pitch = 0.82;
+    } else {
+      if (narrator) u.voice = narrator;
+      u.pitch = 1.0;
+    }
+
+    u.onend = () => {
+      if (!cancelled) {
+        setTimeout(() => playNext(idx + 1), 240);
+      }
+    };
+    u.onerror = () => {
+      if (!cancelled) options.onComplete?.();
+    };
+
+    window.speechSynthesis.speak(u);
+  };
+
+  playNext(0);
+
+  return () => {
+    cancelled = true;
+    stopSpeaking();
+  };
+}

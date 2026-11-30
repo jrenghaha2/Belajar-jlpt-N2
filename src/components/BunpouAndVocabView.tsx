@@ -1,0 +1,743 @@
+import React, {useCallback, useMemo, useState} from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  Filter,
+  RotateCcw,
+  Shuffle,
+  Volume2,
+} from 'lucide-react';
+import type {AppState, Difficulty, JlptLevel} from '../types';
+import {BUNPOU_LIST, KANJI_VOCAB, KONTRAS_GROUPS, KOTOBA_LIST} from '../data';
+import {shuffleArray, shuffleOptions} from '../utils/shuffle';
+import {speakJapanese} from '../utils/tts';
+import {RubyText} from './ShellComponents';
+
+type ListStatusKey = 'unmarked' | 'mastered' | 'hard';
+
+export function VocabListView({
+  state,
+  onMarkStatus,
+}: {
+  state: AppState;
+  onMarkStatus?: (
+    id: string,
+    deck: 'kanji' | 'kotoba',
+    status: 'mastered' | 'hard' | 'unmarked'
+  ) => void;
+}) {
+  const [source, setSource] = useState<'kanji' | 'kotoba'>('kanji');
+  const [search, setSearch] = useState('');
+  const [lv, setLv] = useState<'ALL' | JlptLevel>('ALL');
+  const [dif, setDif] = useState<'ALL' | Difficulty>('ALL');
+  const [selectedStatuses, setSelectedStatuses] = useState<ListStatusKey[]>([]);
+  const [shuffleOn, setShuffleOn] = useState(false);
+  const [shuffleSeed, setShuffleSeed] = useState(0);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [page, setPage] = useState(1);
+  const pageSize = 24;
+
+  const masteredSet = useMemo(() => {
+    const s = new Set<string>([...state.masteredKanji, ...state.masteredKotoba]);
+    for (const c of Object.values(state.srs)) {
+      if (c.lastRating === 'good' || c.lastRating === 'easy') s.add(c.id);
+    }
+    return s;
+  }, [state.masteredKanji, state.masteredKotoba, state.srs]);
+
+  const hardSet = useMemo(() => {
+    const s = new Set<string>([...state.hardKanji, ...state.hardKotoba]);
+    for (const c of Object.values(state.srs)) {
+      if (c.lastRating === 'hard' || c.lastRating === 'again') s.add(c.id);
+    }
+    return s;
+  }, [state.hardKanji, state.hardKotoba, state.srs]);
+
+  const getStatus = useCallback(
+    (id: string): ListStatusKey => {
+      if (hardSet.has(id)) return 'hard';
+      if (masteredSet.has(id)) return 'mastered';
+      return 'unmarked';
+    },
+    [hardSet, masteredSet]
+  );
+
+  const baseMatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = source === 'kanji' ? KANJI_VOCAB : KOTOBA_LIST;
+    return list.filter((it) => {
+      if (lv !== 'ALL' && it.lv !== lv) return false;
+      if (dif !== 'ALL' && it.dif !== dif) return false;
+      if (!q) return true;
+      return (
+        it.k.toLowerCase().includes(q) ||
+        it.r.toLowerCase().includes(q) ||
+        it.m.toLowerCase().includes(q) ||
+        it.exi.toLowerCase().includes(q) ||
+        it.ex.toLowerCase().includes(q)
+      );
+    });
+  }, [source, search, lv, dif]);
+
+  const statusCounts = useMemo(() => {
+    let unmarked = 0;
+    let mastered = 0;
+    let hard = 0;
+    for (const it of baseMatches) {
+      const st = getStatus(it.id);
+      if (st === 'mastered') mastered += 1;
+      else if (st === 'hard') hard += 1;
+      else unmarked += 1;
+    }
+    return {all: baseMatches.length, unmarked, mastered, hard};
+  }, [baseMatches, getStatus]);
+
+  const items = useMemo(() => {
+    let filtered = baseMatches;
+    if (selectedStatuses.length > 0) {
+      const allow = new Set(selectedStatuses);
+      filtered = filtered.filter((it) => allow.has(getStatus(it.id)));
+    }
+    if (shuffleOn) {
+      void shuffleSeed;
+      return shuffleArray(filtered);
+    }
+    return filtered;
+  }, [baseMatches, selectedStatuses, getStatus, shuffleOn, shuffleSeed]);
+
+  const toggleStatus = (key: ListStatusKey) => {
+    setPage(1);
+    setSelectedStatuses((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      return next.length === 3 ? [] : next;
+    });
+  };
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const slice = items.slice((page - 1) * pageSize, page * pageSize);
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSource('kanji');
+                setPage(1);
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                source === 'kanji'
+                  ? 'bg-sky-600 text-white'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              Kosakata Kanji ({KANJI_VOCAB.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSource('kotoba');
+                setPage(1);
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                source === 'kotoba'
+                  ? 'bg-sky-600 text-white'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              Kotoba ({KOTOBA_LIST.length})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Cari kanji, kana, arti, contoh..."
+              className="w-52 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            {source === 'kanji' && (
+              <select
+                value={lv}
+                onChange={(e) => {
+                  setLv(e.target.value as 'ALL' | JlptLevel);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <option value="ALL">Semua Level</option>
+                <option value="N2">N2 (298)</option>
+                <option value="N3">N3 (359)</option>
+              </select>
+            )}
+            <select
+              value={dif}
+              onChange={(e) => {
+                setDif(e.target.value as 'ALL' | Difficulty);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="ALL">Semua Kesulitan</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+            <button
+              type="button"
+              aria-pressed={shuffleOn}
+              onClick={() => {
+                setShuffleOn((s) => !s);
+                setShuffleSeed((n) => n + 1);
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                shuffleOn
+                  ? 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-600 dark:bg-sky-950/60 dark:text-sky-200'
+                  : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              <span>Acak: {shuffleOn ? 'nyala' : 'mati'}</span>
+            </button>
+            {shuffleOn && items.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShuffleSeed((n) => n + 1);
+                  setPage(1);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Acak ulang</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Multi-select Status Filter */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter status daftar">
+            <button
+              type="button"
+              aria-pressed={selectedStatuses.length === 0}
+              onClick={() => {
+                setSelectedStatuses([]);
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                selectedStatuses.length === 0
+                  ? 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-600 dark:bg-sky-950/60 dark:text-sky-200'
+                  : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <Filter className="h-3 w-3" />
+              <span>Semua ({statusCounts.all})</span>
+            </button>
+            {(
+              [
+                {key: 'unmarked' as const, label: 'Belum ditandai', count: statusCounts.unmarked, icon: Circle},
+                {key: 'mastered' as const, label: 'Sudah hafal', count: statusCounts.mastered, icon: CheckCircle2},
+                {key: 'hard' as const, label: 'Sulit', count: statusCounts.hard, icon: AlertTriangle},
+              ]
+            ).map((f) => {
+              const active = selectedStatuses.includes(f.key);
+              const Icon = f.icon;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleStatus(f.key)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                    active
+                      ? f.key === 'mastered'
+                        ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-200'
+                        : f.key === 'hard'
+                          ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200'
+                          : 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-600 dark:bg-sky-950/60 dark:text-sky-200'
+                      : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {active ? <Check className="h-3 w-3 stroke-[3]" /> : <Icon className="h-3 w-3" />}
+                  <span>
+                    {f.label} ({f.count})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-xs text-slate-500 tabular dark:text-slate-400">
+            Ketuk baris untuk contoh kalimat · {items.length} kosakata
+          </span>
+        </div>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {slice.map((item) => {
+          const srs = state.srs[item.id];
+          const status = getStatus(item.id);
+          const isOpen = expandedIds.has(item.id);
+          return (
+            <div
+              key={item.id}
+              className="rounded-xl border border-slate-200 bg-white p-3.5 transition hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleExpand(item.id)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <span className="jp min-w-[3.5rem] shrink-0 text-center text-2xl font-bold text-slate-900 dark:text-white">
+                    {item.k}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="jp truncate text-sm font-bold text-sky-700 dark:text-sky-400">
+                      {item.r}
+                    </div>
+                    <div className="line-clamp-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      {item.m}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-500 tabular dark:text-slate-400">
+                      <span>
+                        {item.lv} · {item.dif}
+                        {srs ? ` · ${srs.interval}h` : ''}
+                      </span>
+                      {status === 'mastered' && (
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                          · ✓ Hafal
+                        </span>
+                      )}
+                      {status === 'hard' && (
+                        <span className="font-semibold text-amber-700 dark:text-amber-400">
+                          · ⚠ Sulit
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => speakJapanese(item.r || item.k)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-950/60 dark:text-sky-300"
+                  aria-label={`Putar pelafalan ${item.k}`}
+                >
+                  <Volume2 className="h-4 w-4" />
+                </button>
+              </div>
+
+              {isOpen && (
+                <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="rounded-lg bg-slate-50 p-2.5 text-xs dark:bg-slate-800/60">
+                    <div className="flex items-start justify-between gap-2">
+                      <RubyText
+                        html={item.exRuby}
+                        showFurigana={state.furigana.examples}
+                        className="text-sm leading-relaxed text-slate-900 dark:text-slate-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => speakJapanese(item.ex)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-200/80 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200"
+                      >
+                        <Volume2 className="h-3 w-3" />
+                        <span>Kalimat</span>
+                      </button>
+                    </div>
+                    <div className="mt-1 text-slate-500 dark:text-slate-400">{item.exi}</div>
+                  </div>
+
+                  {'collocations' in item && item.collocations && item.collocations.length > 0 && (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <strong className="text-slate-700 dark:text-slate-300">Kolokasi: </strong>
+                      {item.collocations.map(([c, m]) => `${c} (${m})`).join(' · ')}
+                    </div>
+                  )}
+
+                  {onMarkStatus && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onMarkStatus(item.id, source, status === 'mastered' ? 'unmarked' : 'mastered')
+                        }
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          status === 'mastered'
+                            ? 'bg-emerald-600 text-white'
+                            : 'border border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:border-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {status === 'mastered' ? '✓ Sudah Hafal' : 'Tandai Hafal'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onMarkStatus(item.id, source, status === 'hard' ? 'unmarked' : 'hard')
+                        }
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          status === 'hard'
+                            ? 'bg-amber-500 text-white'
+                            : 'border border-slate-200 text-slate-600 hover:bg-amber-50 hover:text-amber-700 dark:border-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {status === 'hard' ? '⚠ Ditandai Sulit' : 'Tandai Sulit'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Pagination */}
+      <div className="flex items-center justify-between text-xs text-slate-600 tabular dark:text-slate-400">
+        <span>
+          Menampilkan {slice.length} dari {items.length} entri
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => p - 1)}
+            className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium disabled:opacity-40 dark:border-slate-700"
+          >
+            Sebelumnya
+          </button>
+          <span>
+            {page} / {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => p + 1)}
+            className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium disabled:opacity-40 dark:border-slate-700"
+          >
+            Berikutnya
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function BunpouView({
+  state,
+  onToggleLearned,
+}: {
+  state: AppState;
+  onToggleLearned: (id: string) => void;
+}) {
+  const [lv, setLv] = useState<'ALL' | JlptLevel>('ALL');
+  const [search, setSearch] = useState('');
+  const [openId, setOpenId] = useState<string | null>(BUNPOU_LIST[0]?.id || null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return BUNPOU_LIST.filter((b) => {
+      if (lv !== 'ALL' && b.lv !== lv) return false;
+      if (!q) return true;
+      return b.p.toLowerCase().includes(q) || b.m.toLowerCase().includes(q) || b.d.toLowerCase().includes(q);
+    });
+  }, [lv, search]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Pola Bunpou JLPT ({BUNPOU_LIST.length} Pola · 60 N2 · 20 N3)
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Sudah dipelajari: {state.learnedBunpou.length} / {BUNPOU_LIST.length}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari pola atau arti..."
+            className="w-44 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <select
+            value={lv}
+            onChange={(e) => setLv(e.target.value as 'ALL' | JlptLevel)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <option value="ALL">Semua ({BUNPOU_LIST.length})</option>
+            <option value="N2">N2 (60)</option>
+            <option value="N3">N3 (20)</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="space-y-2.5">
+        {filtered.map((b) => {
+          const isOpen = openId === b.id;
+          const learned = state.learnedBunpou.includes(b.id);
+          return (
+            <div
+              key={b.id}
+              className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+            >
+              <button
+                type="button"
+                onClick={() => setOpenId(isOpen ? null : b.id)}
+                className="flex w-full items-center justify-between gap-3 p-4 text-left"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="jp text-base font-bold text-slate-900 dark:text-white">
+                      {b.p}
+                    </span>
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      · {b.lv}
+                      {learned ? ' · ✓ Dipelajari' : ''}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-xs font-semibold text-sky-700 dark:text-sky-400">
+                    {b.m}
+                  </div>
+                </div>
+                {isOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                )}
+              </button>
+
+              {isOpen && (
+                <div className="space-y-3 border-t border-slate-100 px-4 pt-3 pb-4 text-xs dark:border-slate-800">
+                  <p className="leading-relaxed text-slate-700 dark:text-slate-300">{b.d}</p>
+
+                  {b.setsu && (
+                    <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
+                      <span className="font-bold text-slate-800 dark:text-slate-200">Sambungan (接続): </span>
+                      <span className="jp text-slate-700 dark:text-slate-300">{b.setsu}</span>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                    <div className="flex items-start justify-between gap-2">
+                      <RubyText
+                        html={b.ex}
+                        showFurigana={state.furigana.examples}
+                        className="text-sm text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => speakJapanese(b.ex)}
+                        className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        aria-label="Putar audio contoh bunpou"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="mt-1 text-slate-600 dark:text-slate-400">{b.exi}</div>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {b.nua && (
+                      <div className="rounded-lg bg-sky-50/70 p-2.5 dark:bg-sky-500/10">
+                        <div className="font-bold text-sky-900 dark:text-sky-300">Nuansa</div>
+                        <p className="mt-0.5 text-slate-700 dark:text-slate-300">{b.nua}</p>
+                      </div>
+                    )}
+                    {b.miss && (
+                      <div className="rounded-lg bg-rose-50/70 p-2.5 dark:bg-rose-500/10">
+                        <div className="font-bold text-rose-900 dark:text-rose-300">Kesalahan Umum</div>
+                        <p className="jp mt-0.5 text-slate-700 dark:text-slate-300">{b.miss}</p>
+                      </div>
+                    )}
+                    {b.simi && (
+                      <div className="rounded-lg bg-amber-50/70 p-2.5 dark:bg-amber-500/10">
+                        <div className="font-bold text-amber-900 dark:text-amber-300">Pola Mirip</div>
+                        <p className="jp mt-0.5 text-slate-700 dark:text-slate-300">{b.simi}</p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onToggleLearned(b.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                        learned
+                          ? 'bg-emerald-600 text-white'
+                          : 'border border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{learned ? 'Sudah Dipelajari' : 'Tandai Sudah Dipelajari'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function KontrasView({
+  onRecordQuiz,
+}: {
+  onRecordQuiz: (correct: number, total: number) => void;
+}) {
+  const [groupId, setGroupId] = useState(KONTRAS_GROUPS[0]?.id || 'g1');
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [attemptSeed, setAttemptSeed] = useState(1);
+
+  const group = KONTRAS_GROUPS.find((g) => g.id === groupId) || KONTRAS_GROUPS[0];
+
+  const shuffledQuizzes = useMemo(
+    () =>
+      group.quiz.map((q, idx) => ({
+        ...q,
+        shuffled: shuffleOptions(q.opts, q.a, `${group.id}_${idx}_${attemptSeed}`),
+      })),
+    [group, attemptSeed]
+  );
+
+  const selectOption = (qIdx: number, optIdx: number) => {
+    if (answers[qIdx] !== undefined) return;
+    const next = {...answers, [qIdx]: optIdx};
+    setAnswers(next);
+    if (Object.keys(next).length === shuffledQuizzes.length) {
+      const correct = shuffledQuizzes.filter((q, i) => next[i] === q.shuffled.correctIndex).length;
+      onRecordQuiz(correct, shuffledQuizzes.length);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-1.5">
+        {KONTRAS_GROUPS.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            onClick={() => {
+              setGroupId(g.id);
+              setAnswers({});
+            }}
+            className={`jp rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              g.id === group.id
+                ? 'bg-sky-600 text-white'
+                : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+            }`}
+          >
+            {g.title}
+          </button>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="jp text-base font-bold text-slate-900 dark:text-white">{group.title}</h2>
+        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{group.desc}</p>
+
+        <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+          {group.items.map(([pattern, nuance, ex]) => (
+            <div
+              key={pattern}
+              className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/50"
+            >
+              <div className="jp text-sm font-bold text-sky-700 dark:text-sky-400">{pattern}</div>
+              <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{nuance}</p>
+              <p className="jp mt-1.5 text-xs text-slate-500 dark:text-slate-400">{ex}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Latihan Pembeda (Opsi Teracak)
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                setAnswers({});
+                setAttemptSeed((s) => s + 1);
+              }}
+              className="text-xs font-semibold text-sky-600 hover:underline dark:text-sky-400"
+            >
+              Acak &amp; Ulangi
+            </button>
+          </div>
+
+          {shuffledQuizzes.map((q, qIdx) => {
+            const picked = answers[qIdx];
+            const revealed = picked !== undefined;
+            return (
+              <div key={qIdx} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                <p className="jp text-sm font-semibold text-slate-900 dark:text-white">
+                  {qIdx + 1}. {q.q}
+                </p>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {q.shuffled.options.map((opt, optIdx) => {
+                    const isCorrect = optIdx === q.shuffled.correctIndex;
+                    const isPicked = picked === optIdx;
+                    let cls =
+                      'border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200';
+                    if (revealed) {
+                      if (isCorrect)
+                        cls =
+                          'border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200';
+                      else if (isPicked)
+                        cls =
+                          'border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-500/15 dark:text-rose-200';
+                    }
+                    return (
+                      <button
+                        key={optIdx}
+                        type="button"
+                        disabled={revealed}
+                        onClick={() => selectOption(qIdx, optIdx)}
+                        className={`jp rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${cls}`}
+                      >
+                        {String.fromCharCode(65 + optIdx)}. {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+                {revealed && (
+                  <p className="mt-2.5 text-xs text-slate-600 dark:text-slate-400">{q.d}</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
