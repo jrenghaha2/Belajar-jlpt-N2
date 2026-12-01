@@ -185,8 +185,8 @@ export function VocabListView({
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
                 <option value="ALL">Semua Level</option>
-                <option value="N2">N2 (298)</option>
-                <option value="N3">N3 (359)</option>
+                <option value="N2">N2 ({KANJI_VOCAB.filter((k) => k.lv === 'N2').length})</option>
+                <option value="N3">N3 ({KANJI_VOCAB.filter((k) => k.lv === 'N3').length})</option>
               </select>
             )}
             <select

@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private learner account profile metadata used as the parent document for progress synchronization.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Learner display name."
+        },
+        "avatarColor": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex color for learner avatar badge."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "description": "Private email address from Google Auth (strictly owner-only)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account document was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "avatarColor", "createdAt", "updatedAt"]
+    },
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Complete JLPT N2/N3 study progress state synced across devices for a single authenticated learner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID matching parent userId."
+        },
+        "version": {
+          "type": "number",
+          "description": "Schema version (always 2)."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Accumulated learner experience points."
+        },
+        "streak": {
+          "type": "number",
+          "description": "Current active daily study streak."
+        },
+        "bestStreak": {
+          "type": "number",
+          "description": "Highest achieved study streak."
+        },
+        "lastStudyDate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Last study date in YYYY-MM-DD format."
+        },
+        "lastFreezeUsedWeek": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "ISO week key when weekly streak freeze was last used."
+        },
+        "freezeCountUsed": {
+          "type": "number",
+          "description": "Total number of weekly streak freezes consumed."
+        },
+        "srs": {
+          "type": "object",
+          "description": "Map of SM-2 SRS card states keyed by item ID."
+        },
+        "masteredKanji": {
+          "type": "array",
+          "description": "List of mastered kanji vocab IDs."
+        },
+        "hardKanji": {
+          "type": "array",
+          "description": "List of hard kanji vocab IDs."
+        },
+        "masteredKotoba": {
+          "type": "array",
+          "description": "List of mastered kotoba and onomatopoeia IDs."
+        },
+        "hardKotoba": {
+          "type": "array",
+          "description": "List of hard kotoba and onomatopoeia IDs."
+        },
+        "learnedBunpou": {
+          "type": "array",
+          "description": "List of learned bunpou IDs."
+        },
+        "completedDokkai": {
+          "type": "array",
+          "description": "List of completed dokkai passage IDs."
+        },
+        "completedListening": {
+          "type": "array",
+          "description": "Legacy list of completed listening IDs preserved for backup compatibility."
+        },
+        "activity": {
+          "type": "object",
+          "description": "Daily study activity map keyed by YYYY-MM-DD."
+        },
+        "accuracyHistory": {
+          "type": "array",
+          "description": "Recent category accuracy records (capped at 300)."
+        },
+        "quizSessions": {
+          "type": "array",
+          "description": "Recent multi-model quiz sessions with answer logs (capped at 50)."
+        },
+        "mockHistory": {
+          "type": "array",
+          "description": "Recent JLPT mock exam score records (capped at 50)."
+        },
+        "lastDiagnostic": {
+          "type": "object",
+          "description": "Most recent diagnostic assessment result or null."
+        },
+        "customDecks": {
+          "type": "array",
+          "description": "User-created custom flashcard decks (capped at 50)."
+        },
+        "examGoal": {
+          "type": "object",
+          "description": "Exam target level, date, and daily/weekly quotas."
+        },
+        "reminder": {
+          "type": "object",
+          "description": "Study reminder settings."
+        },
+        "furigana": {
+          "type": "object",
+          "description": "Furigana display preferences."
+        },
+        "profile": {
+          "type": "object",
+          "description": "Display name and avatar color."
+        },
+        "records": {
+          "type": "object",
+          "description": "Personal study milestones and best records."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when progress doc was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when progress doc was last synced."
+        }
+      },
+      "required": [
+        "ownerId",
+        "version",
+        "xp",
+        "streak",
+        "bestStreak",
+        "lastStudyDate",
+        "lastFreezeUsedWeek",
+        "freezeCountUsed",
+        "srs",
+        "masteredKanji",
+        "hardKanji",
+        "masteredKotoba",
+        "hardKotoba",
+        "learnedBunpou",
+        "completedDokkai",
+        "completedListening",
+        "activity",
+        "accuracyHistory",
+        "quizSessions",
+        "mockHistory",
+        "customDecks",
+        "examGoal",
+        "reminder",
+        "furigana",
+        "profile",
+        "records",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private parent profile document for each authenticated Google learner."
+    },
+    "/users/{userId}/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/UserProgress" },
+      "description": "Private JLPT N2/N3 study progress document (id: 'main') synced across devices."
+    }
+  }
+}

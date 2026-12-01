@@ -1,0 +1,256 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {auth, googleProvider} from '../firebase';
+import type {AppState} from '../types';
+import {
+  ensureUserProfileDoc,
+  pullCloudProgress,
+  pushCloudProgress,
+  subscribeCloudProgress,
+} from '../utils/cloudSync';
+import {mergeAppStates} from '../utils/storage';
+
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+
+export function useFirebaseSync({
+  state,
+  applySyncedState,
+  notify,
+}: {
+  state: AppState;
+  applySyncedState: (next: AppState) => void;
+  notify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
+}) {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+
+  const applySyncedRef = useRef(applySyncedState);
+  applySyncedRef.current = applySyncedState;
+
+  const hydratedUidRef = useRef<string | null>(null);
+  const cloudDocExistsRef = useRef<boolean>(false);
+  const lastPushedSigRef = useRef<string>('');
+  const suppressNextPushRef = useRef<boolean>(false);
+
+  // Listen to Firebase Auth state
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (!nextUser) {
+        hydratedUidRef.current = null;
+        cloudDocExistsRef.current = false;
+        lastPushedSigRef.current = '';
+        setSyncStatus('idle');
+        setSyncError(null);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Initial pull/merge + real-time listener once authenticated
+  useEffect(() => {
+    if (!authReady || !user) return;
+
+    let cancelled = false;
+    let unsubSnapshot: (() => void) | null = null;
+
+    const bootstrapSync = async () => {
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        // Adopt Google displayName if user still has default placeholder name
+        const localCurrent = stateRef.current;
+        const effectiveProfile =
+          localCurrent.profile.displayName === 'Pembelajar N2' && user.displayName
+            ? {...localCurrent.profile, displayName: user.displayName.slice(0, 60)}
+            : localCurrent.profile;
+
+        // 1. Ensure parent /users/{uid} exists before accessing /progress/main (Master Gate)
+        await ensureUserProfileDoc(user, effectiveProfile);
+        if (cancelled) return;
+
+        // 2. Pull existing cloud progress
+        const pulled = await pullCloudProgress(user.uid);
+        if (cancelled) return;
+
+        let merged: AppState;
+        if (pulled.exists && pulled.state) {
+          cloudDocExistsRef.current = true;
+          merged = mergeAppStates(
+            {...localCurrent, profile: effectiveProfile},
+            pulled.state
+          );
+        } else {
+          cloudDocExistsRef.current = false;
+          merged = {...localCurrent, profile: effectiveProfile};
+        }
+
+        suppressNextPushRef.current = true;
+        applySyncedRef.current(merged);
+
+        // 3. Push merged state so both local & cloud hold the complete combined progress
+        await pushCloudProgress(user.uid, merged, cloudDocExistsRef.current);
+        if (cancelled) return;
+
+        cloudDocExistsRef.current = true;
+        hydratedUidRef.current = user.uid;
+        lastPushedSigRef.current = JSON.stringify(merged);
+        setLastSyncedAt(new Date().toISOString());
+        setSyncStatus('synced');
+
+        // 4. Subscribe for live updates from other devices
+        unsubSnapshot = subscribeCloudProgress(
+          user.uid,
+          (remoteState) => {
+            if (cancelled) return;
+            const combined = mergeAppStates(stateRef.current, remoteState);
+            const sig = JSON.stringify(combined);
+            if (sig !== JSON.stringify(stateRef.current)) {
+              suppressNextPushRef.current = true;
+              lastPushedSigRef.current = sig;
+              applySyncedRef.current(combined);
+              setLastSyncedAt(new Date().toISOString());
+            }
+          },
+          (err) => {
+            if (cancelled) return;
+            const msg = err instanceof Error ? err.message : 'Gagal menerima update cloud.';
+            setSyncError(msg);
+            setSyncStatus('error');
+          }
+        );
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi dengan Firebase.';
+        setSyncError(msg);
+        setSyncStatus('error');
+        notifyRef.current('Sinkronisasi cloud gagal. Progres tetap aman tersimpan lokal.', 'error');
+      }
+    };
+
+    void bootstrapSync();
+
+    return () => {
+      cancelled = true;
+      if (unsubSnapshot) unsubSnapshot();
+    };
+  }, [authReady, user]);
+
+  // Debounced auto-push whenever local progress changes while authenticated
+  useEffect(() => {
+    if (!authReady || !user || hydratedUidRef.current !== user.uid) return;
+
+    const currentSig = JSON.stringify(state);
+    if (suppressNextPushRef.current) {
+      suppressNextPushRef.current = false;
+      lastPushedSigRef.current = currentSig;
+      return;
+    }
+    if (currentSig === lastPushedSigRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        await ensureUserProfileDoc(user, stateRef.current.profile);
+        await pushCloudProgress(user.uid, stateRef.current, cloudDocExistsRef.current);
+        cloudDocExistsRef.current = true;
+        lastPushedSigRef.current = JSON.stringify(stateRef.current);
+        setLastSyncedAt(new Date().toISOString());
+        setSyncStatus('synced');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal mengunggah progres.';
+        setSyncError(msg);
+        setSyncStatus('error');
+      }
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [authReady, user, state]);
+
+  const signInWithGoogle = useCallback(async () => {
+    try {
+      setSyncError(null);
+      const cred = await signInWithPopup(auth, googleProvider);
+      notifyRef.current(
+        `Berhasil login sebagai ${cred.user.displayName || cred.user.email || 'Google User'}. Sinkronisasi dimulai...`,
+        'success'
+      );
+    } catch (err) {
+      const code = (err as {code?: string})?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        notifyRef.current(
+          'Domain ini belum ditambahkan ke Authorized Domains di Firebase Console (Authentication → Settings).',
+          'error'
+        );
+        return;
+      }
+      notifyRef.current('Gagal login dengan Google. Silakan coba lagi.', 'error');
+    }
+  }, []);
+
+  const signOutUser = useCallback(async () => {
+    try {
+      await signOut(auth);
+      notifyRef.current('Berhasil keluar. Progres lokal tetap tersimpan di perangkat ini.', 'info');
+    } catch {
+      notifyRef.current('Gagal keluar dari akun.', 'error');
+    }
+  }, []);
+
+  const syncNow = useCallback(async () => {
+    if (!user) return;
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      await ensureUserProfileDoc(user, stateRef.current.profile);
+      const pulled = await pullCloudProgress(user.uid);
+      const merged =
+        pulled.exists && pulled.state
+          ? mergeAppStates(stateRef.current, pulled.state)
+          : stateRef.current;
+      suppressNextPushRef.current = true;
+      applySyncedRef.current(merged);
+      await pushCloudProgress(user.uid, merged, pulled.exists);
+      cloudDocExistsRef.current = true;
+      lastPushedSigRef.current = JSON.stringify(merged);
+      setLastSyncedAt(new Date().toISOString());
+      setSyncStatus('synced');
+      notifyRef.current('Semua progres berhasil disinkronkan ke cloud!', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi.';
+      setSyncError(msg);
+      setSyncStatus('error');
+      notifyRef.current('Gagal sinkronisasi ke cloud. Coba beberapa saat lagi.', 'error');
+    }
+  }, [user]);
+
+  return {
+    user,
+    authReady,
+    syncStatus,
+    lastSyncedAt,
+    syncError,
+    signInWithGoogle,
+    signOutUser,
+    syncNow,
+  };
+}

@@ -294,13 +294,12 @@ export function ProgressAnalyticsView({
               <option value="kotoba">Kotoba</option>
               <option value="bunpou">Bunpou</option>
               <option value="dokkai">Dokkai</option>
-              <option value="listening">Listening</option>
             </select>
           </div>
 
           {trendSeries.length === 0 ? (
             <div className="mt-6 rounded-lg border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-              Selesaikan kuis, Dokkai, atau Listening untuk melihat grafik tren akurasi harianmu.
+              Selesaikan kuis atau Dokkai untuk melihat grafik tren akurasi harianmu.
             </div>
           ) : (
             <div className="mt-4">
@@ -356,7 +355,9 @@ export function ProgressAnalyticsView({
         <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Akurasi per Kategori</h3>
           <div className="mt-3 space-y-3">
-            {catSummaries.map((c) => (
+            {catSummaries
+              .filter((c) => c.category !== 'listening' || c.attempts > 0)
+              .map((c) => (
               <div key={c.category}>
                 <div className="flex items-center justify-between text-xs tabular">
                   <span className="font-medium text-slate-700 dark:text-slate-300">{c.label}</span>

@@ -5,6 +5,7 @@ import {useToast} from './hooks/useToast';
 import {usePWAInstall} from './hooks/usePWAInstall';
 import {useOnlineStatus} from './hooks/useOnlineStatus';
 import {useAppState} from './hooks/useAppState';
+import {useFirebaseSync} from './hooks/useFirebaseSync';
 import {
   FuriganaModal,
   Header,
@@ -17,18 +18,20 @@ import {HomeView} from './components/HomeView';
 import {SrsFlashcardView} from './components/SrsFlashcardView';
 import {KanjiCharView} from './components/KanjiCharView';
 import {BunpouView, KontrasView, VocabListView} from './components/BunpouAndVocabView';
+import {OnomatopoeiaView} from './components/OnomatopoeiaView';
 import {CustomDecksView} from './components/CustomDecksView';
 import {DokkaiView} from './components/DokkaiView';
-import {ListeningView} from './components/ListeningView';
 import {MultiModelQuizView} from './components/MultiModelQuizView';
 import {DiagnosticView, ProductionDrillsView} from './components/PracticeAndQuizView';
 import {MockExamView} from './components/MockExamView';
 import {ProgressAnalyticsView} from './components/ProgressAnalyticsView';
+import {ONOMATOPOEIA_LIST} from './data';
 
 const LEARN_TABS: {id: LearnSubTab; label: string}[] = [
   {id: 'srs', label: 'Flashcard SRS'},
   {id: 'kanji-char', label: 'Kanji Per Karakter'},
   {id: 'vocab-list', label: 'Daftar Kosakata'},
+  {id: 'onomatopoeia', label: `Onomatope (${ONOMATOPOEIA_LIST.length})`},
   {id: 'bunpou', label: 'Bunpou (80)'},
   {id: 'kontras', label: 'Grammar Kontras'},
   {id: 'custom-decks', label: 'Deck Sendiri'},
@@ -37,7 +40,6 @@ const LEARN_TABS: {id: LearnSubTab; label: string}[] = [
 const PRACTICE_TABS: {id: PracticeSubTab; label: string}[] = [
   {id: 'quiz', label: 'Kuis 5 Model'},
   {id: 'dokkai', label: 'Dokkai (32)'},
-  {id: 'listening', label: 'Listening (36)'},
   {id: 'mock', label: 'Mock Exam (180)'},
   {id: 'drills', label: 'Latihan Produksi'},
   {id: 'diagnostic', label: 'Diagnostik (474)'},
@@ -51,6 +53,7 @@ export default function App() {
 
   const {
     state,
+    applySyncedState,
     rateSrsCard,
     markCardStatus,
     bulkClearStatus,
@@ -69,6 +72,12 @@ export default function App() {
     restoreBackup,
     resetProgress,
   } = useAppState(pushToast);
+
+  const firebaseSync = useFirebaseSync({
+    state,
+    applySyncedState,
+    notify: pushToast,
+  });
 
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [learnSub, setLearnSub] = useState<LearnSubTab>('srs');
@@ -102,6 +111,9 @@ export default function App() {
           if (accepted) pushToast('N2 Jago berhasil di-install sebagai aplikasi!', 'success');
         }}
         isOnline={isOnline}
+        firebaseUser={firebaseSync.user}
+        syncStatus={firebaseSync.syncStatus}
+        onSignInGoogle={firebaseSync.signInWithGoogle}
       />
 
       <main className="mx-auto max-w-6xl px-4 py-5">
@@ -151,6 +163,16 @@ export default function App() {
             {learnSub === 'kanji-char' && <KanjiCharView />}
             {learnSub === 'vocab-list' && (
               <VocabListView state={state} onMarkStatus={markCardStatus} />
+            )}
+            {learnSub === 'onomatopoeia' && (
+              <OnomatopoeiaView
+                state={state}
+                onMarkStatus={markCardStatus}
+                onRecordQuiz={(correct, total) => {
+                  recordQuizSession('kotoba', correct, total, correct * 8 + 5);
+                  pushToast(`Kuis Onomatope selesai: ${correct}/${total} benar!`, 'success');
+                }}
+              />
             )}
             {learnSub === 'bunpou' && (
               <BunpouView state={state} onToggleLearned={toggleLearnedBunpou} />
@@ -209,14 +231,6 @@ export default function App() {
                 onCompletePassage={(passageId, correct, total) => {
                   recordQuizSession('dokkai', correct, total, correct * 10 + 10, passageId);
                   pushToast(`Dokkai selesai: ${correct}/${total} benar.`, 'success');
-                }}
-              />
-            )}
-            {practiceSub === 'listening' && (
-              <ListeningView
-                state={state}
-                onCompleteItem={(id, correct) => {
-                  recordQuizSession('listening', correct ? 1 : 0, 1, correct ? 12 : 4, id);
                 }}
               />
             )}
@@ -305,6 +319,14 @@ export default function App() {
         onClose={() => setProfileOpen(false)}
         profile={state.profile}
         onSave={updateProfile}
+        firebaseUser={firebaseSync.user}
+        authReady={firebaseSync.authReady}
+        syncStatus={firebaseSync.syncStatus}
+        lastSyncedAt={firebaseSync.lastSyncedAt}
+        syncError={firebaseSync.syncError}
+        onSignInGoogle={firebaseSync.signInWithGoogle}
+        onSignOut={firebaseSync.signOutUser}
+        onSyncNow={firebaseSync.syncNow}
       />
 
       <ToastHost toasts={toasts} onDismiss={dismissToast} />

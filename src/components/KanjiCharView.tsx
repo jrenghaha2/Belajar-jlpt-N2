@@ -132,9 +132,9 @@ export function KanjiCharView() {
             onChange={(e) => setLevel(e.target.value as 'ALL' | JlptLevel)}
             className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
-            <option value="ALL">Semua</option>
-            <option value="N2">N2</option>
-            <option value="N3">N3</option>
+            <option value="ALL">Semua ({KANJI_CHARS.length})</option>
+            <option value="N2">N2 ({KANJI_CHARS.filter((k) => k.lv === 'N2').length})</option>
+            <option value="N3">N3 ({KANJI_CHARS.filter((k) => k.lv === 'N3').length})</option>
           </select>
         </div>
 
@@ -273,14 +273,16 @@ export function KanjiCharView() {
               </div>
 
               <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setAnimStep(0)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  <span>Urutan Goresan</span>
-                </button>
+                {current.strokePaths.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAnimStep(0)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    <span>Urutan Goresan</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowGuide((g) => !g)}

@@ -1,4 +1,5 @@
 import type {KanjiCharItem} from '../types';
+import {KANJI_CHARS_EXTRA} from './kanjiCharsExtra';
 
 /**
  * Per-Character Kanji Module (漢字単字) — 36 essential JLPT N2 & N3 single kanji
@@ -967,7 +968,7 @@ const RAW_KANJI_CHARS: KanjiCharItem[] = [
   },
 ];
 
-export const KANJI_CHARS: KanjiCharItem[] = RAW_KANJI_CHARS.filter(
+export const KANJI_CHARS: KanjiCharItem[] = [...RAW_KANJI_CHARS, ...KANJI_CHARS_EXTRA].filter(
   (item, idx, arr) => arr.findIndex((x) => x.char === item.char) === idx
 );
 

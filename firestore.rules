@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVE HELPERS ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isStringListBounded(val, maxItems) {
+      return val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || val[0] is string);
+    }
+
+    function isMapListBounded(val, maxItems) {
+      return val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || val[0] is map);
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'avatarColor', 'email', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == userId &&
+        isStringBounded(data.displayName, 1, 60) &&
+        isStringBounded(data.avatarColor, 7, 20) &&
+        data.avatarColor.matches('^#[0-9a-fA-F]{6}$') &&
+        (!('email' in data) || isStringBounded(data.email, 3, 120)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProgress(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'version', 'xp', 'streak', 'bestStreak',
+          'lastStudyDate', 'lastFreezeUsedWeek', 'freezeCountUsed',
+          'srs', 'masteredKanji', 'hardKanji', 'masteredKotoba', 'hardKotoba',
+          'learnedBunpou', 'completedDokkai', 'completedListening',
+          'activity', 'accuracyHistory', 'quizSessions', 'mockHistory',
+          'customDecks', 'examGoal', 'reminder', 'furigana', 'profile', 'records',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'version', 'xp', 'streak', 'bestStreak',
+          'lastStudyDate', 'lastFreezeUsedWeek', 'freezeCountUsed',
+          'srs', 'masteredKanji', 'hardKanji', 'masteredKotoba', 'hardKotoba',
+          'learnedBunpou', 'completedDokkai', 'completedListening',
+          'activity', 'accuracyHistory', 'quizSessions', 'mockHistory',
+          'lastDiagnostic', 'customDecks', 'examGoal', 'reminder', 'furigana',
+          'profile', 'records', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.version is int && data.version == 2 &&
+        data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+        data.streak is int && data.streak >= 0 && data.streak <= 10000 &&
+        data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 10000 &&
+        isStringBounded(data.lastStudyDate, 0, 20) &&
+        isStringBounded(data.lastFreezeUsedWeek, 0, 20) &&
+        data.freezeCountUsed is int && data.freezeCountUsed >= 0 && data.freezeCountUsed <= 5000 &&
+        data.srs is map && data.srs.size() <= 3000 &&
+        isStringListBounded(data.masteredKanji, 2000) &&
+        isStringListBounded(data.hardKanji, 2000) &&
+        isStringListBounded(data.masteredKotoba, 2000) &&
+        isStringListBounded(data.hardKotoba, 2000) &&
+        isStringListBounded(data.learnedBunpou, 500) &&
+        isStringListBounded(data.completedDokkai, 200) &&
+        isStringListBounded(data.completedListening, 200) &&
+        data.activity is map && data.activity.size() <= 1000 &&
+        isMapListBounded(data.accuracyHistory, 300) &&
+        isMapListBounded(data.quizSessions, 50) &&
+        isMapListBounded(data.mockHistory, 50) &&
+        (!('lastDiagnostic' in data) || data.lastDiagnostic == null || (data.lastDiagnostic is map && data.lastDiagnostic.size() <= 10)) &&
+        isMapListBounded(data.customDecks, 50) &&
+        data.examGoal is map && data.examGoal.size() <= 10 &&
+        data.reminder is map && data.reminder.size() <= 10 &&
+        data.furigana is map && data.furigana.size() <= 10 &&
+        data.profile is map && data.profile.size() <= 10 &&
+        data.records is map && data.records.size() <= 10 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ==================== COLLECTION: /users/{userId} ====================
+    match /users/{userId} {
+      // Strictly private owner-only PII isolation; listing prohibited
+      allow list: if false;
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update learner profile metadata
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarColor', 'email', 'updatedAt'])
+        );
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // ==================== SUBCOLLECTION: /users/{userId}/progress/{progressId} ====================
+      match /progress/{progressId} {
+        allow list: if false;
+        allow get: if isValidId(userId) &&
+          isValidId(progressId) &&
+          isOwner(userId) &&
+          hasParentUser(userId);
+        allow create: if isValidId(userId) &&
+          isValidId(progressId) &&
+          progressId == 'main' &&
+          isOwner(userId) &&
+          isValidUserProgress(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasParentUser(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(progressId) &&
+          progressId == 'main' &&
+          isOwner(userId) &&
+          isValidUserProgress(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasParentUser(userId) &&
+          (
+            // Action: Sync study progress snapshot
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'xp', 'streak', 'bestStreak', 'lastStudyDate', 'lastFreezeUsedWeek',
+              'freezeCountUsed', 'srs', 'masteredKanji', 'hardKanji',
+              'masteredKotoba', 'hardKotoba', 'learnedBunpou',
+              'completedDokkai', 'completedListening', 'activity',
+              'accuracyHistory', 'quizSessions', 'mockHistory',
+              'lastDiagnostic', 'customDecks', 'examGoal', 'reminder',
+              'furigana', 'profile', 'records', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId) &&
+          isValidId(progressId) &&
+          isOwner(userId) &&
+          hasParentUser(userId);
+      }
+    }
+  }
+}

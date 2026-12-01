@@ -544,12 +544,19 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
     [commit]
   );
 
+  const applySyncedState = useCallback((next: AppState) => {
+    const normalized = validateAndNormalizeState(next);
+    saveAppStateVerified(normalized);
+    setState(normalized);
+  }, []);
+
   const resetProgress = useCallback(() => {
     commit(() => createDefaultState(), 'Semua progres berhasil direset.');
   }, [commit]);
 
   return {
     state,
+    applySyncedState,
     rateSrsCard,
     markCardStatus,
     bulkClearStatus,

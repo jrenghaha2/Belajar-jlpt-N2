@@ -7,7 +7,6 @@ import {
   Compass,
   FileText,
   Flame,
-  Headphones,
   Layers,
   PenTool,
   ShieldCheck,
@@ -17,7 +16,14 @@ import {
   Timer,
 } from 'lucide-react';
 import type {AppState, ExamGoal, LearnSubTab, MainTab, PracticeSubTab} from '../types';
-import {BUNPOU_LIST, DOKKAI_PASSAGES, KANJI_CHARS, KANJI_VOCAB, KOTOBA_LIST, LISTENING_QUESTIONS} from '../data';
+import {
+  BUNPOU_LIST,
+  DOKKAI_PASSAGES,
+  KANJI_CHARS,
+  KANJI_VOCAB,
+  KOTOBA_LIST,
+  ONOMATOPOEIA_LIST,
+} from '../data';
 import {buildDueQueue, isStreakFreezeAvailable, toDateKey} from '../utils/srs';
 import {computeAutoStudyPlan} from '../utils/jlptScoring';
 
@@ -332,6 +338,13 @@ export function HomeView({
             onClick={() => onNavigate('learn', 'kanji-char')}
           />
           <ModuleCard
+            icon={Sparkles}
+            title="Daftar Khusus Onomatope (オノマトペ)"
+            meta={`${ONOMATOPOEIA_LIST.length} kata · 擬態語 · 擬情語 · 擬音語 + Kuis Konteks`}
+            desc="Kumpulan onomatope JLPT N2 & N3 lengkap dengan nuansa, pasangan kata kerja (kolokasi), audio, dan kuis."
+            onClick={() => onNavigate('learn', 'onomatopoeia')}
+          />
+          <ModuleCard
             icon={BookOpen}
             title="Bunpou & Grammar Kontras"
             meta={`${BUNPOU_LIST.length} pola (N2: 60 · N3: 20) · 6 grup kontras`}
@@ -344,13 +357,6 @@ export function HomeView({
             meta={`${DOKKAI_PASSAGES.length} teks · 5 format resmi · Opsi teracak`}
             desc="Pendek, Menengah, Panjang, Perbandingan Dua Teks (Teks A vs B), dan Pencarian Informasi."
             onClick={() => onNavigate('practice', 'dokkai')}
-          />
-          <ModuleCard
-            icon={Headphones}
-            title="Listening (聴解) 4 Tipe JLPT"
-            meta={`${LISTENING_QUESTIONS.length} soal · Multi-suara · 0.8x / 1.0x`}
-            desc="課題理解, ポイント理解, 概要理解, 即時応答 dengan batas putar ulang ala ujian."
-            onClick={() => onNavigate('practice', 'listening')}
           />
           <ModuleCard
             icon={Target}

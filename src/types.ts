@@ -53,6 +53,22 @@ export interface KotobaItem {
   reg?: string;
 }
 
+export type OnomatopoeiaCategory = 'gitaigo' | 'gijougo' | 'giongo';
+
+export interface OnomatopoeiaItem {
+  id: string;
+  word: string;
+  katakana: string;
+  category: OnomatopoeiaCategory;
+  lv: JlptLevel;
+  meaning: string;
+  nuance: string;
+  collocations: [string, string][];
+  ex: string;
+  exRuby: string;
+  exi: string;
+}
+
 export interface BunpouItem {
   id: string;
   lv: JlptLevel;
@@ -344,5 +360,12 @@ export interface AppState {
 }
 
 export type MainTab = 'home' | 'learn' | 'practice' | 'analytics';
-export type LearnSubTab = 'srs' | 'kanji-char' | 'vocab-list' | 'bunpou' | 'kontras' | 'custom-decks';
-export type PracticeSubTab = 'dokkai' | 'listening' | 'quiz' | 'drills' | 'mock' | 'diagnostic';
+export type LearnSubTab =
+  | 'srs'
+  | 'kanji-char'
+  | 'vocab-list'
+  | 'onomatopoeia'
+  | 'bunpou'
+  | 'kontras'
+  | 'custom-decks';
+export type PracticeSubTab = 'dokkai' | 'quiz' | 'drills' | 'mock' | 'diagnostic';
