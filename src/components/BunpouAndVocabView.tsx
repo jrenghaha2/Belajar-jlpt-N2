@@ -9,19 +9,79 @@ import {
   Filter,
   RotateCcw,
   Shuffle,
+  StickyNote,
   Volume2,
 } from 'lucide-react';
-import type {AppState, Difficulty, JlptLevel} from '../types';
+import type {AppState, Difficulty, JlptLevel, VocabTopic} from '../types';
 import {BUNPOU_LIST, KANJI_VOCAB, KONTRAS_GROUPS, KOTOBA_LIST} from '../data';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
 import {speakJapanese} from '../utils/tts';
+import {classifyVocabTopic, VOCAB_TOPICS} from '../utils/vocabTopics';
 import {RubyText} from './ShellComponents';
 
 type ListStatusKey = 'unmarked' | 'mastered' | 'hard';
 
+function InlineNoteEditor({
+  note,
+  onSave,
+  label,
+}: {
+  note: string;
+  onSave: (val: string) => void;
+  label: string;
+}) {
+  const [draft, setDraft] = useState(note);
+  const [savedFlash, setSavedFlash] = useState(false);
+
+  const handleSave = () => {
+    onSave(draft);
+    setSavedFlash(true);
+    window.setTimeout(() => setSavedFlash(false), 1400);
+  };
+
+  return (
+    <div className="rounded-lg border border-amber-200/80 bg-amber-50/50 p-2.5 dark:border-amber-800/60 dark:bg-amber-950/20">
+      <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-bold text-amber-900 dark:text-amber-300">
+        <span className="inline-flex items-center gap-1">
+          <StickyNote className="h-3 w-3" />
+          <span>Catatan Pribadi / Mnemonic</span>
+        </span>
+        {savedFlash && <span className="text-emerald-700 dark:text-emerald-400">✓ Tersimpan</span>}
+      </div>
+      <div className="flex gap-1.5">
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (draft !== note) onSave(draft);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleSave();
+            }
+          }}
+          aria-label={`Catatan pribadi untuk ${label}`}
+          placeholder="Tulis jembatan keledai / catatan sendiri..."
+          className="flex-1 rounded-md border border-amber-200 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+        />
+        <button
+          type="button"
+          onClick={handleSave}
+          className="rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
+        >
+          Simpan
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function VocabListView({
   state,
   onMarkStatus,
+  onSetCardNote,
 }: {
   state: AppState;
   onMarkStatus?: (
@@ -29,11 +89,13 @@ export function VocabListView({
     deck: 'kanji' | 'kotoba',
     status: 'mastered' | 'hard' | 'unmarked'
   ) => void;
+  onSetCardNote?: (id: string, note: string) => void;
 }) {
   const [source, setSource] = useState<'kanji' | 'kotoba'>('kanji');
   const [search, setSearch] = useState('');
   const [lv, setLv] = useState<'ALL' | JlptLevel>('ALL');
   const [dif, setDif] = useState<'ALL' | Difficulty>('ALL');
+  const [topicFilter, setTopicFilter] = useState<'ALL' | VocabTopic>('ALL');
   const [selectedStatuses, setSelectedStatuses] = useState<ListStatusKey[]>([]);
   const [shuffleOn, setShuffleOn] = useState(false);
   const [shuffleSeed, setShuffleSeed] = useState(0);
@@ -66,22 +128,49 @@ export function VocabListView({
     [hardSet, masteredSet]
   );
 
+  const topicMap = useMemo(() => {
+    const map = new Map<string, VocabTopic>();
+    const list = source === 'kanji' ? KANJI_VOCAB : KOTOBA_LIST;
+    for (const it of list) {
+      map.set(it.id, classifyVocabTopic(it));
+    }
+    return map;
+  }, [source]);
+
+  const topicCounts = useMemo(() => {
+    const counts: Record<VocabTopic, number> = {
+      bisnis: 0,
+      berita: 0,
+      sains: 0,
+      akademik: 0,
+      emosi: 0,
+      harian: 0,
+    };
+    for (const t of topicMap.values()) {
+      counts[t] += 1;
+    }
+    return counts;
+  }, [topicMap]);
+
   const baseMatches = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = source === 'kanji' ? KANJI_VOCAB : KOTOBA_LIST;
     return list.filter((it) => {
       if (lv !== 'ALL' && it.lv !== lv) return false;
       if (dif !== 'ALL' && it.dif !== dif) return false;
+      if (topicFilter !== 'ALL' && topicMap.get(it.id) !== topicFilter) return false;
       if (!q) return true;
+      const note = (state.cardNotes[it.id] || '').toLowerCase();
       return (
         it.k.toLowerCase().includes(q) ||
         it.r.toLowerCase().includes(q) ||
         it.m.toLowerCase().includes(q) ||
         it.exi.toLowerCase().includes(q) ||
-        it.ex.toLowerCase().includes(q)
+        it.ex.toLowerCase().includes(q) ||
+        note.includes(q)
       );
     });
-  }, [source, search, lv, dif]);
+  }, [source, search, lv, dif, topicFilter, topicMap, state.cardNotes]);
 
   const statusCounts = useMemo(() => {
     let unmarked = 0;
@@ -190,6 +279,7 @@ export function VocabListView({
               </select>
             )}
             <select
+              aria-label="Filter kesulitan kosakata"
               value={dif}
               onChange={(e) => {
                 setDif(e.target.value as 'ALL' | Difficulty);
@@ -201,6 +291,22 @@ export function VocabListView({
               <option value="easy">Easy</option>
               <option value="medium">Medium</option>
               <option value="hard">Hard</option>
+            </select>
+            <select
+              aria-label="Filter tema kosakata"
+              value={topicFilter}
+              onChange={(e) => {
+                setTopicFilter(e.target.value as 'ALL' | VocabTopic);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="ALL">Semua Tema</option>
+              {VOCAB_TOPICS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label} ({topicCounts[t.id]})
+                </option>
+              ))}
             </select>
             <button
               type="button"
@@ -322,7 +428,8 @@ export function VocabListView({
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-500 tabular dark:text-slate-400">
                       <span>
-                        {item.lv} · {item.dif}
+                        {item.lv} · {item.dif} ·{' '}
+                        {VOCAB_TOPICS.find((t) => t.id === topicMap.get(item.id))?.label}
                         {srs ? ` · ${srs.interval}h` : ''}
                       </span>
                       {status === 'mastered' && (
@@ -333,6 +440,11 @@ export function VocabListView({
                       {status === 'hard' && (
                         <span className="font-semibold text-amber-700 dark:text-amber-400">
                           · ⚠ Sulit
+                        </span>
+                      )}
+                      {state.cardNotes[item.id] && (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                          · <StickyNote className="h-3 w-3" /> Catatan
                         </span>
                       )}
                     </div>
@@ -410,6 +522,14 @@ export function VocabListView({
                       </button>
                     </div>
                   )}
+                  {onSetCardNote && (
+                    <InlineNoteEditor
+                      key={`${item.id}_${state.cardNotes[item.id] || ''}`}
+                      note={state.cardNotes[item.id] || ''}
+                      onSave={(val) => onSetCardNote(item.id, val)}
+                      label={item.k}
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -451,32 +571,43 @@ export function VocabListView({
 export function BunpouView({
   state,
   onToggleLearned,
+  onSetCardNote,
 }: {
   state: AppState;
   onToggleLearned: (id: string) => void;
+  onSetCardNote?: (id: string, note: string) => void;
 }) {
   const [lv, setLv] = useState<'ALL' | JlptLevel>('ALL');
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<string | null>(BUNPOU_LIST[0]?.id || null);
+
+  const n2Count = useMemo(() => BUNPOU_LIST.filter((b) => b.lv === 'N2').length, []);
+  const n3Count = BUNPOU_LIST.length - n2Count;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return BUNPOU_LIST.filter((b) => {
       if (lv !== 'ALL' && b.lv !== lv) return false;
       if (!q) return true;
-      return b.p.toLowerCase().includes(q) || b.m.toLowerCase().includes(q) || b.d.toLowerCase().includes(q);
+      const note = (state.cardNotes[b.id] || '').toLowerCase();
+      return (
+        b.p.toLowerCase().includes(q) ||
+        b.m.toLowerCase().includes(q) ||
+        b.d.toLowerCase().includes(q) ||
+        note.includes(q)
+      );
     });
-  }, [lv, search]);
+  }, [lv, search, state.cardNotes]);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div>
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Pola Bunpou JLPT ({BUNPOU_LIST.length} Pola · 60 N2 · 20 N3)
+            Pola Bunpou JLPT ({BUNPOU_LIST.length} Pola · {n2Count} N2 · {n3Count} N3)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Sudah dipelajari: {state.learnedBunpou.length} / {BUNPOU_LIST.length}
+            Sudah dipelajari: {state.learnedBunpou.length} / {BUNPOU_LIST.length} · Menampilkan {filtered.length} pola
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -484,17 +615,18 @@ export function BunpouView({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari pola atau arti..."
-            className="w-44 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            placeholder="Cari pola, arti, atau catatan..."
+            className="w-52 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           />
           <select
+            aria-label="Filter level bunpou"
             value={lv}
             onChange={(e) => setLv(e.target.value as 'ALL' | JlptLevel)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             <option value="ALL">Semua ({BUNPOU_LIST.length})</option>
-            <option value="N2">N2 (60)</option>
-            <option value="N3">N3 (20)</option>
+            <option value="N2">N2 ({n2Count})</option>
+            <option value="N3">N3 ({n3Count})</option>
           </select>
         </div>
       </div>
@@ -584,6 +716,15 @@ export function BunpouView({
                       </div>
                     )}
                   </div>
+
+                  {onSetCardNote && (
+                    <InlineNoteEditor
+                      key={`${b.id}_${state.cardNotes[b.id] || ''}`}
+                      note={state.cardNotes[b.id] || ''}
+                      onSave={(val) => onSetCardNote(b.id, val)}
+                      label={b.p}
+                    />
+                  )}
 
                   <div className="flex justify-end">
                     <button

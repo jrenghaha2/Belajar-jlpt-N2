@@ -2,7 +2,8 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AlertTriangle, CheckCircle2, Clock, Headphones, Play, ShieldAlert, Square, Trophy} from 'lucide-react';
 import {DIAGNOSTIC_BANK, DOKKAI_PASSAGES, LISTENING_QUESTIONS} from '../data';
 import type {AppState, DiagnosticQuestion, DokkaiPassage, ListeningQuestion, MockExamRecord} from '../types';
-import {calculateJlptScore} from '../utils/jlptScoring';
+import {calculateJlptScore, calculateWrittenMockScore} from '../utils/jlptScoring';
+import type {MistakeInput} from '../utils/mistakes';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
 import {speakDialogue, stopSpeaking} from '../utils/tts';
 import {RubyText} from './ShellComponents';
@@ -31,10 +32,13 @@ const SECTION_TIMERS: Record<'sec1' | 'sec2' | 'sec3', number> = {
 export function MockExamView({
   state,
   onFinishMock,
+  onAddMistakes,
 }: {
   state: AppState;
   onFinishMock: (record: MockExamRecord, wrongCardIds: string[]) => void;
+  onAddMistakes?: (items: MistakeInput[]) => void;
 }) {
+  const [examMode, setExamMode] = useState<'written' | 'full'>('written');
   const [stage, setStage] = useState<MockStage>('intro');
   const [sec1Items, setSec1Items] = useState<ShuffledDiag[]>([]);
   const [sec2Items, setSec2Items] = useState<ShuffledDokkai[]>([]);
@@ -50,7 +54,7 @@ export function MockExamView({
   const [startedAt, setStartedAt] = useState(0);
   const [resultSummary, setResultSummary] = useState<{
     record: MockExamRecord;
-    breakdown: ReturnType<typeof calculateJlptScore>;
+    breakdown: ReturnType<typeof calculateJlptScore> & {maxTotal?: number};
     wrongIds: string[];
   } | null>(null);
 
@@ -68,8 +72,10 @@ export function MockExamView({
     if (stage !== 'sec1' && stage !== 'sec2' && stage !== 'sec3') return;
     if (secondsLeft <= 0) {
       if (stage === 'sec1') startSection('sec2');
-      else if (stage === 'sec2') startSection('sec3');
-      else finishExam();
+      else if (stage === 'sec2') {
+        if (examMode === 'written') finishExam();
+        else startSection('sec3');
+      } else finishExam();
       return;
     }
     const t = window.setInterval(() => {
@@ -77,7 +83,7 @@ export function MockExamView({
     }, 1000);
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, secondsLeft]);
+  }, [stage, secondsLeft, examMode]);
 
   const startExam = () => {
     const seed = Date.now();
@@ -140,42 +146,96 @@ export function MockExamView({
     setPlayingId(null);
 
     const wrongIds: string[] = [];
+    const mistakeInputs: MistakeInput[] = [];
 
     let s1Correct = 0;
     for (const q of sec1Items) {
-      if (sec1Ans[q.id] === q.shuffled.correctIndex) s1Correct += 1;
-      else if (q.tags && q.tags.length > 0) wrongIds.push(...q.tags);
-      else wrongIds.push(q.id);
+      if (sec1Ans[q.id] === q.shuffled.correctIndex) {
+        s1Correct += 1;
+      } else {
+        if (q.tags && q.tags.length > 0) wrongIds.push(...q.tags);
+        else wrongIds.push(q.id);
+        mistakeInputs.push({
+          id: `mock_s1_${q.id}`,
+          source: 'mock',
+          categoryLabel: `Mock 言語知識 · ${q.type}`,
+          prompt: q.q,
+          options: q.shuffled.options,
+          correctIndex: q.shuffled.correctIndex,
+          lastPickedIndex: sec1Ans[q.id],
+          explanation: q.d || `Jawaban benar: ${q.shuffled.options[q.shuffled.correctIndex]}`,
+        });
+      }
     }
 
+    const stripHtml = (s: string) => s.replace(/<rt>.*?<\/rt>/g, '').replace(/<[^>]+>/g, '');
     let s2Correct = 0;
     let s2Total = 0;
     for (const block of sec2Items) {
       block.qs.forEach((q, qIdx) => {
         s2Total += 1;
         const key = `${block.passage.id}_${qIdx}`;
-        if (sec2Ans[key] === q.shuffled.correctIndex) s2Correct += 1;
-        else wrongIds.push(`dokkai_${key}`);
+        if (sec2Ans[key] === q.shuffled.correctIndex) {
+          s2Correct += 1;
+        } else {
+          wrongIds.push(`dokkai_${key}`);
+          mistakeInputs.push({
+            id: `mock_s2_${key}`,
+            source: 'mock',
+            categoryLabel: `Mock 読解 · ${block.passage.title}`,
+            prompt: stripHtml(q.q),
+            options: q.shuffled.options.map(stripHtml),
+            correctIndex: q.shuffled.correctIndex,
+            lastPickedIndex: sec2Ans[key],
+            explanation: stripHtml(q.d),
+          });
+        }
       });
     }
 
     let s3Correct = 0;
-    for (const q of sec3Items) {
-      if (sec3Ans[q.id] === q.shuffled.correctIndex) s3Correct += 1;
-      else wrongIds.push(q.id);
+    if (examMode === 'full') {
+      for (const q of sec3Items) {
+        if (sec3Ans[q.id] === q.shuffled.correctIndex) {
+          s3Correct += 1;
+        } else {
+          wrongIds.push(q.id);
+          mistakeInputs.push({
+            id: `mock_s3_${q.id}`,
+            source: 'mock',
+            categoryLabel: `Mock 聴解 · ${q.typeLabel}`,
+            prompt: `${q.situation} — ${q.q}`,
+            options: q.shuffled.options,
+            correctIndex: q.shuffled.correctIndex,
+            lastPickedIndex: sec3Ans[q.id],
+            explanation: q.d,
+          });
+        }
+      }
     }
 
-    const breakdown = calculateJlptScore(
-      {correct: s1Correct, total: sec1Items.length},
-      {correct: s2Correct, total: s2Total},
-      {correct: s3Correct, total: sec3Items.length},
-      state.examGoal.targetLevel
-    );
+    const breakdown =
+      examMode === 'written'
+        ? calculateWrittenMockScore(
+            {correct: s1Correct, total: sec1Items.length},
+            {correct: s2Correct, total: s2Total},
+            state.examGoal.targetLevel
+          )
+        : {
+            ...calculateJlptScore(
+              {correct: s1Correct, total: sec1Items.length},
+              {correct: s2Correct, total: s2Total},
+              {correct: s3Correct, total: sec3Items.length},
+              state.examGoal.targetLevel
+            ),
+            maxTotal: 180,
+          };
 
     const uniqueWrong = Array.from(new Set(wrongIds));
     const record: MockExamRecord = {
       id: `mock_${Date.now()}`,
       date: new Date().toISOString().slice(0, 10),
+      mode: examMode,
       langScore: breakdown.langScore,
       readingScore: breakdown.readingScore,
       listeningScore: breakdown.listeningScore,
@@ -184,6 +244,10 @@ export function MockExamView({
       durationSec: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
       wrongCount: uniqueWrong.length,
     };
+
+    if (mistakeInputs.length > 0) {
+      onAddMistakes?.(mistakeInputs);
+    }
 
     setResultSummary({record, breakdown, wrongIds: uniqueWrong});
     setStage('result');
@@ -218,20 +282,59 @@ export function MockExamView({
   );
 
   if (stage === 'intro') {
+    const isWritten = examMode === 'written';
+    const passText = isWritten
+      ? state.examGoal.targetLevel === 'N2'
+        ? '≥60/120'
+        : '≥64/120'
+      : state.examGoal.targetLevel === 'N2'
+        ? '≥90/180'
+        : '≥95/180';
+
     return (
       <div className="mx-auto max-w-3xl space-y-4">
         <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs font-semibold tracking-wider text-sky-600 uppercase dark:text-sky-400">
-            Simulasi Resmi 3 Bagian (Skala 180 Poin)
+            {isWritten
+              ? 'Simulasi Ujian Tulis (2 Bagian · Skala 120 Poin · Tanpa Audio Robot)'
+              : 'Simulasi Lengkap Opsional (3 Bagian · Skala 180 Poin)'}
           </div>
           <h2 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">
             Mock Exam JLPT {state.examGoal.targetLevel} (<span className="jp">模擬試験</span>)
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            Terdiri dari 3 bagian dengan timer terpisah, skala nilai 0–60 per bagian (total 180), dan batas kelulusan resmi JLPT ({state.examGoal.targetLevel === 'N2' ? '≥90/180' : '≥95/180'} serta tiap bagian ≥19/60). Semua soal yang salah otomatis dimasukkan ke antrean SRS!
+            {isWritten
+              ? `Fokus penuh pada Ujian Tulis JLPT tanpa audio TTS robot: Bahasa (言語知識 0–60) + Membaca (読解 0–60) = 120 poin. Batas lulus ${passText} serta tiap bagian ≥19/60. Semua soal salah otomatis masuk SRS & Bank Salah.`
+              : `Mode 3 bagian dengan timer terpisah, skala nilai 0–60 per bagian (total 180), dan batas kelulusan ${passText} serta tiap bagian ≥19/60. Semua soal salah otomatis masuk SRS & Bank Salah.`}
           </p>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          {/* Mode Selector */}
+          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Pilih mode Mock Exam">
+            <button
+              type="button"
+              onClick={() => setExamMode('written')}
+              className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+                isWritten
+                  ? 'border-sky-600 bg-sky-600 text-white'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              Mode Tulis 120 Poin (Disarankan · Tanpa Audio)
+            </button>
+            <button
+              type="button"
+              onClick={() => setExamMode('full')}
+              className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
+                !isWritten
+                  ? 'border-sky-600 bg-sky-600 text-white'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              Mode 3 Bagian + Audio TTS (180 Poin)
+            </button>
+          </div>
+
+          <div className={`mt-5 grid gap-3 ${isWritten ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
             <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
               <div className="jp text-xs font-bold text-slate-900 dark:text-white">
                 1. 言語知識 (文字・語彙・文法)
@@ -248,14 +351,16 @@ export function MockExamView({
                 3 bacaan multi-format · 18 menit · Skala 0–60
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
-              <div className="jp text-xs font-bold text-slate-900 dark:text-white">
-                3. 聴解 (Listening)
+            {!isWritten && (
+              <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+                <div className="jp text-xs font-bold text-slate-900 dark:text-white">
+                  3. 聴解 (Listening TTS)
+                </div>
+                <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
+                  6 soal (4 tipe JLPT) · 1x putar · 12 menit
+                </div>
               </div>
-              <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
-                6 soal (4 tipe JLPT) · 1x putar · 12 menit
-              </div>
-            </div>
+            )}
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -264,10 +369,10 @@ export function MockExamView({
               onClick={startExam}
               className="rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-700"
             >
-              Mulai Mock Exam Sekarang
+              {isWritten ? 'Mulai Mock Exam Tulis (120 Poin)' : 'Mulai Mock Exam Lengkap (180 Poin)'}
             </button>
             <span className="text-xs text-slate-500 tabular dark:text-slate-400">
-              Riwayat ujian: {state.mockHistory.length}x · Skor tertinggi: {state.records.bestMockScore}/180
+              Riwayat ujian: {state.mockHistory.length}x · Skor tertinggi: {state.records.bestMockScore}
             </span>
           </div>
         </div>
@@ -276,7 +381,20 @@ export function MockExamView({
   }
 
   if (stage === 'result' && resultSummary) {
-    const {breakdown, wrongIds} = resultSummary;
+    const {record, breakdown, wrongIds} = resultSummary;
+    const isWrittenResult = record.mode === 'written';
+    const maxTotal = breakdown.maxTotal ?? (isWrittenResult ? 120 : 180);
+    const sections = isWrittenResult
+      ? [
+          {label: '言語知識 (Bahasa)', score: breakdown.langScore, ok: breakdown.langPassed},
+          {label: '読解 (Membaca)', score: breakdown.readingScore, ok: breakdown.readingPassed},
+        ]
+      : [
+          {label: '言語知識 (Bahasa)', score: breakdown.langScore, ok: breakdown.langPassed},
+          {label: '読解 (Membaca)', score: breakdown.readingScore, ok: breakdown.readingPassed},
+          {label: '聴解 (Menyimak)', score: breakdown.listeningScore, ok: breakdown.listeningPassed},
+        ];
+
     return (
       <div className="mx-auto max-w-3xl space-y-4">
         <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
@@ -289,27 +407,27 @@ export function MockExamView({
                   <ShieldAlert className="h-5 w-5 text-rose-600" />
                 )}
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  {breakdown.passed ? 'ESTIMASI LULUS JLPT' : 'BELUM MEMENUHI BATAS LULUS'}
+                  {breakdown.passed
+                    ? isWrittenResult
+                      ? 'ESTIMASI LULUS UJIAN TULIS'
+                      : 'ESTIMASI LULUS JLPT'
+                    : 'BELUM MEMENUHI BATAS LULUS'}
                 </h2>
               </div>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                {breakdown.gradeLabel} · Syarat lulus: Total ≥{breakdown.passThreshold}/180 &amp; tiap bagian ≥{breakdown.sectionalThreshold}/60
+                {breakdown.gradeLabel} · Syarat lulus: Total ≥{breakdown.passThreshold}/{maxTotal} &amp; tiap bagian ≥{breakdown.sectionalThreshold}/60
               </p>
             </div>
             <div className="text-right tabular">
               <div className="text-3xl font-extrabold text-slate-900 dark:text-white">
                 {breakdown.totalScore}
-                <span className="text-base font-medium text-slate-400"> / 180</span>
+                <span className="text-base font-medium text-slate-400"> / {maxTotal}</span>
               </div>
             </div>
           </div>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            {[
-              {label: '言語知識 (Bahasa)', score: breakdown.langScore, ok: breakdown.langPassed},
-              {label: '読解 (Membaca)', score: breakdown.readingScore, ok: breakdown.readingPassed},
-              {label: '聴解 (Menyimak)', score: breakdown.listeningScore, ok: breakdown.listeningPassed},
-            ].map((s) => (
+          <div className={`mt-4 grid gap-3 ${isWrittenResult ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+            {sections.map((s) => (
               <div
                 key={s.label}
                 className={`rounded-lg border p-3.5 ${
@@ -341,7 +459,7 @@ export function MockExamView({
             <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-600" />
             <span>
               {wrongIds.length > 0
-                ? `${wrongIds.length} butir yang salah otomatis dimasukkan ke antrean SRS jatuh tempo hari ini.`
+                ? `${wrongIds.length} butir yang salah otomatis dimasukkan ke antrean SRS jatuh tempo hari ini dan Bank Salah.`
                 : 'Sempurna! Tidak ada jawaban salah pada simulasi ini.'}
             </span>
           </div>
@@ -360,6 +478,8 @@ export function MockExamView({
     );
   }
 
+  const totalSections = examMode === 'written' ? 2 : 3;
+
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       {/* Section Header + Independent Countdown Timer */}
@@ -367,9 +487,9 @@ export function MockExamView({
         <div>
           <div className="text-xs font-bold text-sky-700 dark:text-sky-400">
             {stage === 'sec1'
-              ? 'Bagian 1 / 3 · 言語知識 (文字・語彙・文法)'
+              ? `Bagian 1 / ${totalSections} · 言語知識 (文字・語彙・文法)`
               : stage === 'sec2'
-                ? 'Bagian 2 / 3 · 読解 (Reading)'
+                ? `Bagian 2 / ${totalSections} · 読解 (Reading)`
                 : 'Bagian 3 / 3 · 聴解 (Listening — 1x Putar)'}
           </div>
           <div className="text-[11px] text-slate-500 tabular dark:text-slate-400">
@@ -403,7 +523,16 @@ export function MockExamView({
               Lanjut ke 読解 →
             </button>
           )}
-          {stage === 'sec2' && (
+          {stage === 'sec2' && examMode === 'written' && (
+            <button
+              type="button"
+              onClick={finishExam}
+              className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              Selesai &amp; Hitung Skor (120)
+            </button>
+          )}
+          {stage === 'sec2' && examMode === 'full' && (
             <button
               type="button"
               onClick={() => startSection('sec3')}
@@ -418,7 +547,7 @@ export function MockExamView({
               onClick={finishExam}
               className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
             >
-              Selesai &amp; Hitung Skor
+              Selesai &amp; Hitung Skor (180)
             </button>
           )}
         </div>
@@ -528,7 +657,7 @@ export function MockExamView({
                   return (
                     <div key={key} className="space-y-2">
                       <p className="jp text-xs font-bold text-slate-900 dark:text-white">
-                        問{qIdx + 1}. {q.q}
+                        問{qIdx + 1}. <RubyText html={q.q} showFurigana={state.furigana.dokkai} />
                       </p>
                       <div className="space-y-1.5">
                         {q.shuffled.options.map((opt, oIdx) => {
@@ -544,7 +673,8 @@ export function MockExamView({
                                   : 'border-slate-200 text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200'
                               }`}
                             >
-                              {String.fromCharCode(65 + oIdx)}. {opt}
+                              {String.fromCharCode(65 + oIdx)}.{' '}
+                              <RubyText html={opt} showFurigana={state.furigana.dokkai} />
                             </button>
                           );
                         })}

@@ -105,7 +105,7 @@ export function ProgressAnalyticsView({
             </div>
             <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
               <div className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
-                {state.records.bestMockScore}/180
+                {state.records.bestMockScore} pt
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">Rekor Mock Exam</div>
             </div>

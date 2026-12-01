@@ -1,8 +1,12 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateJlptScore, computeAutoStudyPlan} from './jlptScoring.ts';
+import {
+  calculateJlptScore,
+  calculateWrittenMockScore,
+  computeAutoStudyPlan,
+} from './jlptScoring.ts';
 
-describe('JLPT N2 scaled scoring (0-60 per section, 180 total)', () => {
+describe('JLPT N2 scaled scoring (0-60 per section, 180 total & 120 written)', () => {
   it('passes when total >= 90 and every section >= 19', () => {
     const res = calculateJlptScore(
       {correct: 14, total: 20}, // 42
@@ -28,6 +32,20 @@ describe('JLPT N2 scaled scoring (0-60 per section, 180 total)', () => {
     assert.equal(res.totalPassed, true);
     assert.equal(res.listeningPassed, false);
     assert.equal(res.passed, false);
+  });
+
+  it('scores 120-point written-only mock exam with >= 60 total and >= 19 per section', () => {
+    const pass = calculateWrittenMockScore({correct: 12, total: 18}, {correct: 6, total: 10}, 'N2');
+    assert.equal(pass.langScore, 40);
+    assert.equal(pass.readingScore, 36);
+    assert.equal(pass.totalScore, 76);
+    assert.equal(pass.maxTotal, 120);
+    assert.equal(pass.passed, true);
+
+    const failCutoff = calculateWrittenMockScore({correct: 18, total: 18}, {correct: 2, total: 10}, 'N2');
+    assert.equal(failCutoff.totalScore, 72);
+    assert.equal(failCutoff.readingPassed, false);
+    assert.equal(failCutoff.passed, false);
   });
 });
 

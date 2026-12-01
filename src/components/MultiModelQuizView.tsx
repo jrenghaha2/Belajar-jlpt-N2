@@ -34,6 +34,7 @@ import {
   type GeneratedQuizQuestion,
   type QuizVocabEntry,
 } from '../utils/quizMultiModel';
+import type {MistakeInput} from '../utils/mistakes';
 import {speakJapanese} from '../utils/tts';
 
 function formatShortDate(iso: string): string {
@@ -62,12 +63,14 @@ export function MultiModelQuizView({
   onClearHistory,
   onMarkHard,
   onToggleQuizFurigana,
+  onAddMistakes,
 }: {
   state: AppState;
   onSaveSession: (session: QuizSessionRecord) => void;
   onClearHistory: () => void;
   onMarkHard: (id: string, deck: 'kanji' | 'kotoba' | 'bunpou') => void;
   onToggleQuizFurigana: (enabled: boolean) => void;
+  onAddMistakes?: (items: MistakeInput[]) => void;
 }) {
   const [dataset, setDataset] = useState<'kanji' | 'kotoba' | 'bunpou'>('kanji');
   const [levelFilter, setLevelFilter] = useState<'ALL' | JlptLevel>('ALL');
@@ -263,9 +266,21 @@ export function MultiModelQuizView({
       } else {
         // Pause on wrong answer so learner sees the right answer & meaning (exact kanji-n4-plus-plus UX)
         setWrongFeedback(rec);
+        onAddMistakes?.([
+          {
+            id: `quiz_${q.type}_${q.item.id}`,
+            source: 'quiz',
+            categoryLabel: `Kuis 5 Model · ${QUIZ_MODELS[q.type].label}`,
+            prompt: `${QUIZ_MODELS[q.type].prompt}: ${q.promptMain}`,
+            options: q.options.map((o) => o.label),
+            correctIndex: q.correctIndex,
+            lastPickedIndex: idx,
+            explanation: `${q.item.k}${q.item.r ? `（${q.item.r}）` : ''} = ${q.item.m}${q.item.ex ? ` · ${q.item.ex}` : ''}`,
+          },
+        ]);
       }
     },
-    [locked, questions, pos]
+    [locked, questions, pos, onAddMistakes]
   );
 
   // Keyboard shortcuts during quiz run (1-4, A-D, Space/Enter after wrong)

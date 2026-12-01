@@ -1,5 +1,6 @@
 import type {AppState, SrsCardState} from '../types';
 import {addDays, toDateKey} from './srs';
+import {mergeMistakeBanks, sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
 
 export const STORAGE_KEY = 'n2jago.v2';
 export const LEGACY_V1_KEY = 'n2jago.v1';
@@ -51,6 +52,8 @@ export function createDefaultState(todayKey: string = toDateKey()): AppState {
     mockHistory: [],
     lastDiagnostic: null,
     customDecks: [],
+    cardNotes: {},
+    mistakeBank: [],
     examGoal: {
       targetLevel: 'N2',
       examDate: getDefaultExamDate(todayKey),
@@ -184,6 +187,8 @@ export function validateAndNormalizeState(raw: unknown, todayKey: string = toDat
     customDecks: Array.isArray(obj.customDecks)
       ? (obj.customDecks as AppState['customDecks'])
       : [],
+    cardNotes: sanitizeCardNotes(obj.cardNotes),
+    mistakeBank: sanitizeMistakeBank(obj.mistakeBank),
     examGoal: {
       targetLevel: eg.targetLevel === 'N3' ? 'N3' : 'N2',
       examDate:
@@ -460,6 +465,8 @@ export function mergeAppStates(current: AppState, incomingRaw: unknown): AppStat
         ? incoming.lastDiagnostic
         : current.lastDiagnostic,
     customDecks: Array.from(deckMap.values()),
+    cardNotes: sanitizeCardNotes({...incoming.cardNotes, ...current.cardNotes}),
+    mistakeBank: mergeMistakeBanks(current.mistakeBank, incoming.mistakeBank),
     profile:
       current.profile.displayName !== 'Pembelajar N2' ? current.profile : incoming.profile,
     records: {

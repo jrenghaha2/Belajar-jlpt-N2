@@ -11,6 +11,7 @@ import {
 import {db, handleFirestoreError, OperationType} from '../firebase';
 import type {AppState, UserProfile} from '../types';
 import {validateAndNormalizeState} from './storage';
+import {sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -82,6 +83,8 @@ function buildMutableProgressPayload(state: AppState) {
     mockHistory: state.mockHistory.slice(-50),
     lastDiagnostic: state.lastDiagnostic ? stripUndefined(state.lastDiagnostic) : null,
     customDecks: state.customDecks.slice(0, 50),
+    cardNotes: sanitizeCardNotes(state.cardNotes),
+    mistakeBank: sanitizeMistakeBank(state.mistakeBank),
     examGoal: stripUndefined(state.examGoal),
     reminder: stripUndefined(state.reminder),
     furigana: stripUndefined(state.furigana),

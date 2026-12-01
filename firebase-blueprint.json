@@ -138,6 +138,14 @@
           "type": "array",
           "description": "User-created custom flashcard decks (capped at 50)."
         },
+        "cardNotes": {
+          "type": "object",
+          "description": "Personal mnemonics and study notes keyed by card/kanji/bunpou ID (capped at 1500 entries)."
+        },
+        "mistakeBank": {
+          "type": "array",
+          "description": "Automatic mistake bank of wrong answers for targeted re-practice (capped at 150 entries)."
+        },
         "examGoal": {
           "type": "object",
           "description": "Exam target level, date, and daily/weekly quotas."

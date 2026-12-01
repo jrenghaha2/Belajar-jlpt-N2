@@ -242,10 +242,11 @@ export interface CategoryAccuracyEntry {
 export interface MockExamRecord {
   id: string;
   date: string;
+  mode?: 'written' | 'full';
   langScore: number; // 0-60
   readingScore: number; // 0-60
-  listeningScore: number; // 0-60
-  totalScore: number; // 0-180
+  listeningScore: number; // 0-60 (0 in written-only mode)
+  totalScore: number; // 0-120 (written) or 0-180 (full)
   passed: boolean;
   durationSec: number;
   wrongCount: number;
@@ -307,6 +308,118 @@ export interface UserProfile {
   avatarColor: string;
 }
 
+export type MistakeSource =
+  | 'quiz'
+  | 'dokkai'
+  | 'n2-gokeisei'
+  | 'n2-cloze'
+  | 'n2-usage'
+  | 'n2-paraphrase'
+  | 'traps'
+  | 'diagnostic'
+  | 'mock';
+
+export interface MistakeRecord {
+  id: string;
+  source: MistakeSource;
+  categoryLabel: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  lastPickedIndex?: number;
+  explanation: string;
+  wrongCount: number;
+  lastWrongAt: string; // ISO string
+}
+
+export type VocabTopic =
+  | 'bisnis'
+  | 'berita'
+  | 'sains'
+  | 'akademik'
+  | 'emosi'
+  | 'harian';
+
+export interface N2GokeiseiItem {
+  id: string;
+  affix: string;
+  affixMeaning: string;
+  sentence: string;
+  sentenceRuby: string;
+  opts: string[];
+  a: number;
+  d: string;
+}
+
+export interface N2ClozeBlank {
+  num: number;
+  opts: string[];
+  a: number;
+  d: string;
+}
+
+export interface N2ClozePassage {
+  id: string;
+  title: string;
+  topic: string;
+  /** Paragraph HTML with [1], [2], ... blank markers */
+  body: string;
+  blanks: N2ClozeBlank[];
+}
+
+export interface N2UsageItem {
+  id: string;
+  word: string;
+  reading: string;
+  meaning: string;
+  opts: string[];
+  a: number;
+  d: string;
+}
+
+export interface N2ParaphraseItem {
+  id: string;
+  target: string;
+  sentence: string;
+  sentenceRuby: string;
+  opts: string[];
+  a: number;
+  d: string;
+}
+
+export interface CompoundVerbItem {
+  id: string;
+  suffix: string;
+  suffixMeaning: string;
+  word: string;
+  reading: string;
+  meaning: string;
+  ex: string;
+  exRuby: string;
+  exi: string;
+}
+
+export interface ConfusableKanjiPair {
+  id: string;
+  title: string;
+  diffHint: string;
+  chars: {
+    kanji: string;
+    reading: string;
+    meaning: string;
+    radicalHint: string;
+    exampleWord: string;
+    exampleReading: string;
+    exampleMeaning: string;
+  }[];
+  quiz: {
+    q: string;
+    opts: string[];
+    a: number;
+    d: string;
+  };
+}
+
 export interface AppState {
   version: 2;
   xp: number;
@@ -337,6 +450,10 @@ export interface AppState {
   lastDiagnostic: DiagnosticResult | null;
   /** User-created custom decks */
   customDecks: CustomDeck[];
+  /** Personal mnemonics & study notes keyed by card/kanji/bunpou ID */
+  cardNotes: Record<string, string>;
+  /** Automatic mistake bank collecting wrong answers for targeted re-practice */
+  mistakeBank: MistakeRecord[];
   /** Exam target and auto-plan settings */
   examGoal: ExamGoal;
   /** Study reminder preferences */
@@ -365,7 +482,15 @@ export type LearnSubTab =
   | 'kanji-char'
   | 'vocab-list'
   | 'onomatopoeia'
+  | 'traps'
   | 'bunpou'
   | 'kontras'
   | 'custom-decks';
-export type PracticeSubTab = 'dokkai' | 'quiz' | 'drills' | 'mock' | 'diagnostic';
+export type PracticeSubTab =
+  | 'quiz'
+  | 'n2-formats'
+  | 'dokkai'
+  | 'mock'
+  | 'mistakes'
+  | 'drills'
+  | 'diagnostic';

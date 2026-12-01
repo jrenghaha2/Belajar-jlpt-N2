@@ -2,6 +2,7 @@ import React, {useMemo, useState} from 'react';
 import {CheckCircle2, RotateCcw, XCircle} from 'lucide-react';
 import {BUNPOU_LIST, DIAGNOSTIC_BANK, KANJI_VOCAB, KOTOBA_LIST, PRACTICE_QUESTIONS} from '../data';
 import type {AppState, DiagnosticQuestion, DiagnosticResult, PracticeQuestionKind} from '../types';
+import type {MistakeInput} from '../utils/mistakes';
 import {checkSentenceOrder, isProductionAnswerCorrect} from '../utils/productionMatch';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
 
@@ -492,9 +493,11 @@ export function ProductionDrillsView({
 export function DiagnosticView({
   state,
   onComplete,
+  onAddMistakes,
 }: {
   state: AppState;
   onComplete: (res: DiagnosticResult) => void;
+  onAddMistakes?: (items: MistakeInput[]) => void;
 }) {
   const [running, setRunning] = useState(false);
   const [questions, setQuestions] = useState<
@@ -539,13 +542,26 @@ export function DiagnosticView({
       };
       let totalCorrect = 0;
       const weakTags = new Set<string>();
+      const wrongMistakes: MistakeInput[] = [];
       questions.forEach((q, i) => {
         byCategory[q.cat].total += 1;
         if (next[i] === q.shuffled.correctIndex) {
           byCategory[q.cat].correct += 1;
           totalCorrect += 1;
-        } else if (q.tags) {
-          q.tags.forEach((t) => weakTags.add(t));
+        } else {
+          if (q.tags) {
+            q.tags.forEach((t) => weakTags.add(t));
+          }
+          wrongMistakes.push({
+            id: `diag_${q.id}`,
+            source: 'diagnostic',
+            categoryLabel: `Diagnostik · ${q.type} (${q.lv})`,
+            prompt: q.q,
+            options: q.shuffled.options,
+            correctIndex: q.shuffled.correctIndex,
+            lastPickedIndex: next[i],
+            explanation: q.d || `Jawaban benar: ${q.shuffled.options[q.shuffled.correctIndex]}`,
+          });
         }
       });
       const result: DiagnosticResult = {
@@ -555,6 +571,9 @@ export function DiagnosticView({
         byCategory,
         weakTags: Array.from(weakTags),
       };
+      if (wrongMistakes.length > 0) {
+        onAddMistakes?.(wrongMistakes);
+      }
       setFinished(result);
       setRunning(false);
       onComplete(result);

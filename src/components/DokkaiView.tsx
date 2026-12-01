@@ -1,7 +1,9 @@
-import React, {useMemo, useState} from 'react';
-import {CheckCircle2, RotateCcw, Volume2, VolumeX} from 'lucide-react';
+import React, {useEffect, useMemo, useState} from 'react';
+import {CheckCircle2, Clock, Highlighter, Pause, Play, RotateCcw, Volume2, VolumeX} from 'lucide-react';
 import {DOKKAI_PASSAGES} from '../data';
 import type {AppState, DokkaiCategory} from '../types';
+import {getDokkaiTargetSeconds, splitRubySentences} from '../utils/dokkaiHighlight';
+import type {MistakeInput} from '../utils/mistakes';
 import {shuffleOptions} from '../utils/shuffle';
 import {speakJapanese, stopSpeaking} from '../utils/tts';
 import {RubyText} from './ShellComponents';
@@ -15,18 +17,33 @@ const CATEGORIES: {id: 'ALL' | DokkaiCategory; label: string}[] = [
   {id: 'Informasi', label: 'Pencarian Info (検索)'},
 ];
 
+function formatMmSs(sec: number): string {
+  const abs = Math.abs(sec);
+  const m = Math.floor(abs / 60);
+  const s = abs % 60;
+  return `${sec < 0 ? '-' : ''}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export function DokkaiView({
   state,
   onCompletePassage,
+  onAddMistakes,
 }: {
   state: AppState;
   onCompletePassage: (passageId: string, correct: number, total: number) => void;
+  onAddMistakes?: (items: MistakeInput[]) => void;
 }) {
   const [cat, setCat] = useState<'ALL' | DokkaiCategory>('ALL');
   const [selectedId, setSelectedId] = useState<string>(DOKKAI_PASSAGES[0]?.id || 'r1');
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [attemptSeed, setAttemptSeed] = useState(1);
   const [speaking, setSpeaking] = useState(false);
+
+  // Exam Reading Timer & Mode Stabilo state
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [stabiloMode, setStabiloMode] = useState(false);
+  const [highlights, setHighlights] = useState<Record<string, boolean>>({});
 
   const filtered = useMemo(
     () => (cat === 'ALL' ? DOKKAI_PASSAGES : DOKKAI_PASSAGES.filter((p) => p.lv === cat)),
@@ -36,12 +53,37 @@ export function DokkaiView({
   const passage =
     filtered.find((p) => p.id === selectedId) || filtered[0] || DOKKAI_PASSAGES[0];
 
+  const targetSec = getDokkaiTargetSeconds(passage.lv);
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const t = window.setInterval(() => {
+      setElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [timerRunning]);
+
+  const resetReadingTools = () => {
+    setTimerRunning(false);
+    setElapsedSec(0);
+    setHighlights({});
+  };
+
   const charCount = useMemo(() => {
     const strip = (s: string) => s.replace(/<rt>.*?<\/rt>/g, '').replace(/<[^>]+>/g, '');
     const mainLen = passage.paras.map(strip).join('').length;
     const bLen = (passage.parasB || []).map(strip).join('').length;
     return mainLen + bLen;
   }, [passage]);
+
+  const charsPerMin = elapsedSec >= 5 ? Math.round((charCount / elapsedSec) * 60) : null;
+  const remainingSec = targetSec - elapsedSec;
+  const highlightCount = Object.values(highlights).filter(Boolean).length;
+
+  const toggleHighlight = (key: string) => {
+    if (!stabiloMode) return;
+    setHighlights((prev) => ({...prev, [key]: !prev[key]}));
+  };
 
   // Dynamically shuffle all options on render to eliminate any static answer-slot bias
   const shuffledQs = useMemo(
@@ -57,10 +99,63 @@ export function DokkaiView({
     if (answers[qIdx] !== undefined) return;
     const next = {...answers, [qIdx]: optIdx};
     setAnswers(next);
+
+    const q = shuffledQs[qIdx];
+    if (q && optIdx !== q.shuffled.correctIndex) {
+      const stripHtml = (s: string) => s.replace(/<rt>.*?<\/rt>/g, '').replace(/<[^>]+>/g, '');
+      onAddMistakes?.([
+        {
+          id: `dokkai_${passage.id}_q${qIdx}`,
+          source: 'dokkai',
+          categoryLabel: `Dokkai ${passage.lv} · ${passage.title}`,
+          prompt: stripHtml(q.q),
+          options: q.shuffled.options.map(stripHtml),
+          correctIndex: q.shuffled.correctIndex,
+          lastPickedIndex: optIdx,
+          explanation: stripHtml(q.d),
+        },
+      ]);
+    }
+
     if (Object.keys(next).length === shuffledQs.length) {
-      const correct = shuffledQs.filter((q, i) => next[i] === q.shuffled.correctIndex).length;
+      setTimerRunning(false);
+      const correct = shuffledQs.filter((item, i) => next[i] === item.shuffled.correctIndex).length;
       onCompletePassage(passage.id, correct, shuffledQs.length);
     }
+  };
+
+  const renderParagraph = (html: string, prefix: string) => {
+    const sentences = splitRubySentences(html);
+    return sentences.map((sentence, sIdx) => {
+      const key = `${passage.id}_${prefix}_${sIdx}`;
+      const highlighted = Boolean(highlights[key]);
+      if (!stabiloMode && !highlighted) {
+        return (
+          <span key={key}>
+            <RubyText html={sentence} showFurigana={state.furigana.dokkai} />
+          </span>
+        );
+      }
+      return (
+        <span
+          key={key}
+          role={stabiloMode ? 'button' : undefined}
+          tabIndex={stabiloMode ? 0 : undefined}
+          onClick={() => toggleHighlight(key)}
+          onKeyDown={(e) => {
+            if (stabiloMode && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              toggleHighlight(key);
+            }
+          }}
+          className={`transition ${
+            stabiloMode ? 'cursor-pointer hover:bg-amber-100/80 dark:hover:bg-amber-400/20' : ''
+          } ${highlighted ? 'rounded bg-amber-200/80 px-0.5 dark:bg-amber-400/30' : ''}`}
+        >
+          <RubyText html={sentence} showFurigana={state.furigana.dokkai} />
+        </span>
+      );
+    });
   };
 
   const toggleAudio = () => {
@@ -93,6 +188,7 @@ export function DokkaiView({
                     : DOKKAI_PASSAGES.find((p) => p.lv === c.id);
                 if (first) setSelectedId(first.id);
                 setAnswers({});
+                resetReadingTools();
                 stopSpeaking();
                 setSpeaking(false);
               }}
@@ -128,6 +224,7 @@ export function DokkaiView({
                   onClick={() => {
                     setSelectedId(p.id);
                     setAnswers({});
+                    resetReadingTools();
                     stopSpeaking();
                     setSpeaking(false);
                   }}
@@ -169,24 +266,113 @@ export function DokkaiView({
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={toggleAudio}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                {speaking ? (
-                  <>
-                    <VolumeX className="h-3.5 w-3.5 text-rose-600" />
-                    <span>Berhenti</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="h-3.5 w-3.5 text-sky-600" />
-                    <span>Bacakan Teks</span>
-                  </>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={stabiloMode}
+                  onClick={() => setStabiloMode((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    stabiloMode
+                      ? 'border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-500 dark:bg-amber-500/20 dark:text-amber-200'
+                      : 'border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Highlighter className="h-3.5 w-3.5" />
+                  <span>{stabiloMode ? 'Mode Stabilo: Aktif' : 'Mode Stabilo'}</span>
+                </button>
+                {highlightCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHighlights({})}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400"
+                  >
+                    Hapus Stabilo ({highlightCount})
+                  </button>
                 )}
-              </button>
+                <button
+                  type="button"
+                  onClick={toggleAudio}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  {speaking ? (
+                    <>
+                      <VolumeX className="h-3.5 w-3.5 text-rose-600" />
+                      <span>Berhenti</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-3.5 w-3.5 text-sky-600" />
+                      <span>Bacakan Teks</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
+
+            {/* Exam Reading Timer & Speed Bar */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50">
+              <div className="flex flex-wrap items-center gap-3">
+                <span
+                  className={`mono inline-flex items-center gap-1.5 font-bold ${
+                    remainingSec < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : remainingSec <= 30 && elapsedSec > 0
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-900 dark:text-white'
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5 text-sky-600" />
+                  <span>
+                    {elapsedSec === 0
+                      ? `Target: ${formatMmSs(targetSec)}`
+                      : remainingSec >= 0
+                        ? `Sisa: ${formatMmSs(remainingSec)}`
+                        : `Lewat ${formatMmSs(Math.abs(remainingSec))}`}
+                  </span>
+                </span>
+                <span className="text-slate-500 tabular dark:text-slate-400">
+                  Waktu: {formatMmSs(elapsedSec)}
+                </span>
+                {charsPerMin !== null && (
+                  <span className="font-semibold text-emerald-700 tabular dark:text-emerald-400">
+                    Kecepatan: {charsPerMin} karakter/menit
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTimerRunning((r) => !r)}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold text-white ${
+                    timerRunning
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-sky-600 hover:bg-sky-700'
+                  }`}
+                >
+                  {timerRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                  <span>{timerRunning ? 'Jeda' : elapsedSec > 0 ? 'Lanjut' : 'Mulai Timer'}</span>
+                </button>
+                {elapsedSec > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTimerRunning(false);
+                      setElapsedSec(0);
+                    }}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {stabiloMode && (
+              <p className="mt-2 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                Mode Stabilo aktif — klik kalimat mana saja pada bacaan di bawah untuk menandai kata kunci (tetap aman dengan furigana).
+              </p>
+            )}
 
             {/* Dual-Text Comparison Layout (統合理解) */}
             {passage.parasB && passage.parasB.length > 0 ? (
@@ -197,9 +383,7 @@ export function DokkaiView({
                   </div>
                   <div className="space-y-3 text-sm leading-8 text-slate-900 dark:text-slate-100">
                     {passage.paras.map((p, i) => (
-                      <p key={i}>
-                        <RubyText html={p} showFurigana={state.furigana.dokkai} />
-                      </p>
+                      <p key={i}>{renderParagraph(p, `a${i}`)}</p>
                     ))}
                   </div>
                 </div>
@@ -209,9 +393,7 @@ export function DokkaiView({
                   </div>
                   <div className="space-y-3 text-sm leading-8 text-slate-900 dark:text-slate-100">
                     {passage.parasB.map((p, i) => (
-                      <p key={i}>
-                        <RubyText html={p} showFurigana={state.furigana.dokkai} />
-                      </p>
+                      <p key={i}>{renderParagraph(p, `b${i}`)}</p>
                     ))}
                   </div>
                 </div>
@@ -220,7 +402,7 @@ export function DokkaiView({
               <div className="mt-4 space-y-3.5 text-sm leading-8 text-slate-900 dark:text-slate-100">
                 {passage.paras.map((p, i) => (
                   <p key={i} className="indent-4">
-                    <RubyText html={p} showFurigana={state.furigana.dokkai} />
+                    {renderParagraph(p, `p${i}`)}
                   </p>
                 ))}
               </div>
@@ -281,7 +463,7 @@ export function DokkaiView({
                 return (
                   <div key={qIdx} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
                     <p className="jp text-sm font-semibold text-slate-900 dark:text-white">
-                      問{qIdx + 1}. {q.q}
+                      問{qIdx + 1}. <RubyText html={q.q} showFurigana={state.furigana.dokkai} />
                     </p>
                     <div className="mt-3 space-y-2">
                       {q.shuffled.options.map((opt, optIdx) => {
@@ -308,7 +490,7 @@ export function DokkaiView({
                             <span className="font-mono font-bold">
                               {String.fromCharCode(65 + optIdx)}.
                             </span>
-                            <span>{opt}</span>
+                            <RubyText html={opt} showFurigana={state.furigana.dokkai} />
                           </button>
                         );
                       })}

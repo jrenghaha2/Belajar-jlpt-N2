@@ -9,6 +9,7 @@ import {
   Filter,
   RotateCcw,
   Shuffle,
+  StickyNote,
   Trash2,
   Volume2,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ export function SrsFlashcardView({
   onRate,
   onMarkStatus,
   onBulkClearStatus,
+  onSetCardNote,
   initialDeck = 'kanji',
 }: {
   state: AppState;
@@ -55,6 +57,7 @@ export function SrsFlashcardView({
     deck: 'kanji' | 'kotoba' | 'bunpou',
     target: 'mastered' | 'hard'
   ) => void;
+  onSetCardNote?: (id: string, note: string) => void;
   initialDeck?: DeckSource;
 }) {
   const [deckSource, setDeckSource] = useState<DeckSource>(initialDeck);
@@ -93,6 +96,8 @@ export function SrsFlashcardView({
 
   const n2Kanji = useMemo(() => KANJI_VOCAB.filter((k) => k.lv === 'N2').length, []);
   const n3Kanji = KANJI_VOCAB.length - n2Kanji;
+  const n2Bunpou = useMemo(() => BUNPOU_LIST.filter((b) => b.lv === 'N2').length, []);
+  const n3Bunpou = BUNPOU_LIST.length - n2Bunpou;
 
   const masteredSet = useMemo(() => {
     const s = new Set<string>([
@@ -486,8 +491,8 @@ export function SrsFlashcardView({
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
                 <option value="ALL">Level: Semua</option>
-                <option value="N2">N2 ({deckSource === 'kanji' ? n2Kanji : 60})</option>
-                <option value="N3">N3 ({deckSource === 'kanji' ? n3Kanji : 20})</option>
+                <option value="N2">N2 ({deckSource === 'kanji' ? n2Kanji : n2Bunpou})</option>
+                <option value="N3">N3 ({deckSource === 'kanji' ? n3Kanji : n3Bunpou})</option>
               </select>
             )}
 
@@ -847,6 +852,13 @@ export function SrsFlashcardView({
                         {currentCard.extra}
                       </p>
                     )}
+
+                    {state.cardNotes[currentCard.id] && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+                        <span className="font-bold">Catatanmu: </span>
+                        {state.cardNotes[currentCard.id]}
+                      </div>
+                    )}
                   </div>
 
                   <div className="text-center text-xs text-slate-400 select-none">
@@ -965,6 +977,15 @@ export function SrsFlashcardView({
               )}
             </div>
 
+            {/* Personal Mnemonic Note Editor */}
+            {onSetCardNote && (
+              <CardNoteBox
+                key={`${currentCard.id}_${state.cardNotes[currentCard.id] || ''}`}
+                initialValue={state.cardNotes[currentCard.id] || ''}
+                onSave={(val) => onSetCardNote(currentCard.id, val)}
+              />
+            )}
+
             {/* Double-tap Safety Bulk Reset (exact kanji-n4-plus-plus UX) */}
             {deckKeyForBulk && (
               <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
@@ -1041,6 +1062,53 @@ export function SrsFlashcardView({
           </aside>
         </div>
       )}
+    </div>
+  );
+}
+
+function CardNoteBox({
+  initialValue,
+  onSave,
+}: {
+  initialValue: string;
+  onSave: (val: string) => void;
+}) {
+  const [draft, setDraft] = useState(initialValue);
+  const [saved, setSaved] = useState(false);
+
+  const commit = () => {
+    onSave(draft);
+    setSaved(true);
+    window.setTimeout(() => setSaved(false), 1400);
+  };
+
+  return (
+    <div className="space-y-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+      <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+        <span className="inline-flex items-center gap-1">
+          <StickyNote className="h-3.5 w-3.5" />
+          <span>Catatan Pribadi</span>
+        </span>
+        {saved && <span className="text-emerald-600 normal-case dark:text-emerald-400">✓ Tersimpan</span>}
+      </div>
+      <textarea
+        rows={2}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          if (draft !== initialValue) onSave(draft);
+        }}
+        aria-label="Catatan pribadi kartu flashcard"
+        placeholder="Tulis mnemonic / jembatan keledai..."
+        className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+      />
+      <button
+        type="button"
+        onClick={commit}
+        className="w-full rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+      >
+        Simpan Catatan
+      </button>
     </div>
   );
 }

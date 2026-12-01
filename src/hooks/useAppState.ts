@@ -20,6 +20,13 @@ import {
   validateAndNormalizeState,
 } from '../utils/storage';
 import {scheduleSrsCard, toDateKey, updateStreakWithFreeze} from '../utils/srs';
+import {
+  MAX_CARD_NOTES,
+  MAX_NOTE_LENGTH,
+  recordMistakes,
+  resolveMistake,
+  type MistakeInput,
+} from '../utils/mistakes';
 
 export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'error') => void) {
   const [state, setState] = useState<AppState>(() => {
@@ -544,6 +551,53 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
     [commit]
   );
 
+  const setCardNote = useCallback(
+    (cardId: string, note: string) => {
+      const cleaned = note.trim().slice(0, MAX_NOTE_LENGTH);
+      commit(
+        (prev) => {
+          const nextNotes = {...prev.cardNotes};
+          if (!cleaned) {
+            delete nextNotes[cardId];
+          } else {
+            if (!(cardId in nextNotes) && Object.keys(nextNotes).length >= MAX_CARD_NOTES) {
+              return prev;
+            }
+            nextNotes[cardId] = cleaned;
+          }
+          return {...prev, cardNotes: nextNotes};
+        },
+        cleaned ? 'Catatan pribadi tersimpan.' : 'Catatan pribadi dihapus.'
+      );
+    },
+    [commit]
+  );
+
+  const addMistakes = useCallback(
+    (inputs: MistakeInput[]) => {
+      if (!inputs || inputs.length === 0) return;
+      commit((prev) => ({
+        ...prev,
+        mistakeBank: recordMistakes(prev.mistakeBank, inputs),
+      }));
+    },
+    [commit]
+  );
+
+  const resolveMistakeItem = useCallback(
+    (id: string) => {
+      commit((prev) => ({
+        ...prev,
+        mistakeBank: resolveMistake(prev.mistakeBank, id),
+      }));
+    },
+    [commit]
+  );
+
+  const clearMistakes = useCallback(() => {
+    commit((prev) => ({...prev, mistakeBank: []}), 'Bank kesalahan berhasil dikosongkan.');
+  }, [commit]);
+
   const applySyncedState = useCallback((next: AppState) => {
     const normalized = validateAndNormalizeState(next);
     saveAppStateVerified(normalized);
@@ -567,6 +621,10 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
     recordMockExam,
     recordDiagnostic,
     toggleLearnedBunpou,
+    setCardNote,
+    addMistakes,
+    resolveMistakeItem,
+    clearMistakes,
     updateExamGoal,
     updateReminder,
     updateFurigana,

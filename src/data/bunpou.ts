@@ -1,5 +1,6 @@
 import type {BunpouItem} from '../types';
 import bunpouOrigJson from './bunpouOrigData.json';
+import {EXTRA_N2_BUNPOU_100} from './bunpouExtra';
 
 const ORIGINAL_BUNPOU = bunpouOrigJson as BunpouItem[];
 
@@ -273,4 +274,8 @@ const EXTRA_N2_BUNPOU: BunpouItem[] = [
   },
 ];
 
-export const BUNPOU_LIST: BunpouItem[] = [...ORIGINAL_BUNPOU, ...EXTRA_N2_BUNPOU];
+export const BUNPOU_LIST: BunpouItem[] = [
+  ...ORIGINAL_BUNPOU,
+  ...EXTRA_N2_BUNPOU,
+  ...EXTRA_N2_BUNPOU_100,
+];

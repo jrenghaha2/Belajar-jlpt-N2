@@ -76,6 +76,58 @@ export function calculateJlptScore(
   };
 }
 
+/**
+ * Computes written-only JLPT mock score (Language Knowledge 0-60 + Reading 0-60 = 120 total)
+ * without TTS robot listening audio.
+ * Pass requires: total >= 60/120 (N2) or >= 64/120 (N3), AND each section >= 19/60.
+ */
+export function calculateWrittenMockScore(
+  lang: MockSectionRaw,
+  reading: MockSectionRaw,
+  level: JlptLevel = 'N2'
+): JlptScoreBreakdown & {maxTotal: number} {
+  const scale = (s: MockSectionRaw): number => {
+    if (s.total <= 0) return 0;
+    return Math.round((Math.max(0, Math.min(s.correct, s.total)) / s.total) * 60);
+  };
+
+  const langScore = scale(lang);
+  const readingScore = scale(reading);
+  const totalScore = langScore + readingScore;
+  const maxTotal = 120;
+  const sectionalThreshold = 19;
+  const passThreshold = level === 'N2' ? 60 : 64;
+
+  const langPassed = langScore >= sectionalThreshold;
+  const readingPassed = readingScore >= sectionalThreshold;
+  const totalPassed = totalScore >= passThreshold;
+  const passed = langPassed && readingPassed && totalPassed;
+
+  let gradeLabel = 'Perlu Penguatan';
+  if (passed && totalScore >= 98) gradeLabel = 'Sangat Kuat (Lulus Nyaman)';
+  else if (passed && totalScore >= 78) gradeLabel = 'Siap Ujian (Lulus Mantap)';
+  else if (passed) gradeLabel = 'Lulus (Batas Aman)';
+  else if (totalPassed && !(langPassed && readingPassed)) {
+    gradeLabel = 'Skor Total Cukup, Ada Bagian < 19';
+  }
+
+  return {
+    langScore,
+    readingScore,
+    listeningScore: 0,
+    totalScore,
+    maxTotal,
+    langPassed,
+    readingPassed,
+    listeningPassed: true,
+    totalPassed,
+    passed,
+    passThreshold,
+    sectionalThreshold,
+    gradeLabel,
+  };
+}
+
 export interface StudyPlanSummary {
   daysRemaining: number;
   remainingItems: number;

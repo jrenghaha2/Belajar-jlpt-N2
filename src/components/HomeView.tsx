@@ -1,10 +1,12 @@
 import React, {useMemo, useState} from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   BookOpen,
   Calendar,
   CheckCircle2,
   Compass,
+  FileCheck2,
   FileText,
   Flame,
   Layers,
@@ -18,10 +20,17 @@ import {
 import type {AppState, ExamGoal, LearnSubTab, MainTab, PracticeSubTab} from '../types';
 import {
   BUNPOU_LIST,
+  COMPOUND_VERBS,
+  CONFUSABLE_KANJI,
   DOKKAI_PASSAGES,
   KANJI_CHARS,
   KANJI_VOCAB,
+  KONTRAS_GROUPS,
   KOTOBA_LIST,
+  N2_CLOZE_PASSAGES,
+  N2_GOKEISEI_LIST,
+  N2_PARAPHRASE_LIST,
+  N2_USAGE_LIST,
   ONOMATOPOEIA_LIST,
 } from '../data';
 import {buildDueQueue, isStreakFreezeAvailable, toDateKey} from '../utils/srs';
@@ -92,6 +101,13 @@ export function HomeView({
   const freezeReady = isStreakFreezeAvailable(state.lastFreezeUsedWeek, todayKey);
   const n2KanjiCount = useMemo(() => KANJI_VOCAB.filter((k) => k.lv === 'N2').length, []);
   const n3KanjiCount = KANJI_VOCAB.length - n2KanjiCount;
+  const n2BunpouCount = useMemo(() => BUNPOU_LIST.filter((b) => b.lv === 'N2').length, []);
+  const n3BunpouCount = BUNPOU_LIST.length - n2BunpouCount;
+  const n2FormatCount =
+    N2_GOKEISEI_LIST.length +
+    N2_CLOZE_PASSAGES.reduce((s, p) => s + p.blanks.length, 0) +
+    N2_USAGE_LIST.length +
+    N2_PARAPHRASE_LIST.length;
 
   const saveGoal = (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,11 +179,11 @@ export function HomeView({
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('practice', 'quiz')}
+              onClick={() => onNavigate('practice', 'n2-formats')}
               className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-sm font-semibold text-sky-800 transition hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200 dark:hover:bg-sky-900/60"
             >
-              <Sparkles className="h-4 w-4 text-sky-600" />
-              <span>Kuis 5 Model</span>
+              <FileCheck2 className="h-4 w-4 text-sky-600" />
+              <span>Format JLPT N2</span>
             </button>
             <button
               type="button"
@@ -175,7 +191,19 @@ export function HomeView({
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <Timer className="h-4 w-4 text-sky-600" />
-              <span>Mock Exam (180)</span>
+              <span>Mock Tulis (120)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('practice', 'mistakes')}
+              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm font-semibold transition ${
+                state.mistakeBank.length > 0
+                  ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              <AlertTriangle className="h-4 w-4 text-rose-600" />
+              <span>Bank Salah ({state.mistakeBank.length})</span>
             </button>
             <button
               type="button"
@@ -347,16 +375,37 @@ export function HomeView({
           <ModuleCard
             icon={BookOpen}
             title="Bunpou & Grammar Kontras"
-            meta={`${BUNPOU_LIST.length} pola (N2: 60 · N3: 20) · 6 grup kontras`}
-            desc="Dilengkapi sambungan (接続), nuansa, kesalahan umum, pola mirip, dan latihan pembeda."
+            meta={`${BUNPOU_LIST.length} pola (N2: ${n2BunpouCount} · N3: ${n3BunpouCount}) · ${KONTRAS_GROUPS.length} grup kontras`}
+            desc="Dilengkapi sambungan (接続), nuansa, kesalahan umum, catatan pribadi, dan latihan pembeda."
             onClick={() => onNavigate('learn', 'bunpou')}
           />
           <ModuleCard
+            icon={FileCheck2}
+            title="Format Resmi Ujian JLPT N2"
+            meta={`${n2FormatCount} soal · 語形成 · 文章の文法 · 用法 · 言い換え`}
+            desc="4 tipe soal khas N2: prefiks/sufiks, tata bahasa wacana (Cloze), pemakaian kata, dan sinonim."
+            onClick={() => onNavigate('practice', 'n2-formats')}
+          />
+          <ModuleCard
+            icon={AlertTriangle}
+            title="Jebakan N2 (複合動詞 & 似てる漢字)"
+            meta={`${COMPOUND_VERBS.length} kata kerja majemuk · ${CONFUSABLE_KANJI.length} pasang kanji mirip`}
+            desc="Kuasai 12 akhiran produktif (〜切る, 〜出す, 〜込む, dst.) dan pembeda radikal kanji yang sering mengecoh."
+            onClick={() => onNavigate('learn', 'traps')}
+          />
+          <ModuleCard
             icon={FileText}
-            title="Dokkai 32 Bacaan JLPT N2"
-            meta={`${DOKKAI_PASSAGES.length} teks · 5 format resmi · Opsi teracak`}
-            desc="Pendek, Menengah, Panjang, Perbandingan Dua Teks (Teks A vs B), dan Pencarian Informasi."
+            title={`Dokkai ${DOKKAI_PASSAGES.length} Bacaan + Mode Stabilo`}
+            meta={`${DOKKAI_PASSAGES.length} teks · Timer kecepatan · Stabilo kalimat`}
+            desc="Pendek, Menengah, Panjang, Perbandingan Dua Teks, dan Pencarian Info dengan timer & stabilo."
             onClick={() => onNavigate('practice', 'dokkai')}
+          />
+          <ModuleCard
+            icon={Sparkles}
+            title="Kuis 5 Model & Riwayat Jawaban"
+            meta="漢→読 · 漢→意 · 読→漢 · 意→漢 · 📖→漢 + Bank Salah"
+            desc="Kuis pilihan ganda adaptif dengan jeda review jawaban salah, riwayat sesi, dan statistik performa."
+            onClick={() => onNavigate('practice', 'quiz')}
           />
           <ModuleCard
             icon={Target}
@@ -393,7 +442,7 @@ export function HomeView({
             </div>
             <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
               <div className="text-base font-bold text-slate-900 dark:text-white">
-                {state.records.bestMockScore}/180
+                {state.records.bestMockScore} pt
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">Skor Mock Tertinggi</div>
             </div>

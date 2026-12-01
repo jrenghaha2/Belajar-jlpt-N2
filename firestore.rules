@@ -83,8 +83,9 @@ service cloud.firestore {
           'srs', 'masteredKanji', 'hardKanji', 'masteredKotoba', 'hardKotoba',
           'learnedBunpou', 'completedDokkai', 'completedListening',
           'activity', 'accuracyHistory', 'quizSessions', 'mockHistory',
-          'lastDiagnostic', 'customDecks', 'examGoal', 'reminder', 'furigana',
-          'profile', 'records', 'createdAt', 'updatedAt'
+          'lastDiagnostic', 'customDecks', 'cardNotes', 'mistakeBank',
+          'examGoal', 'reminder', 'furigana', 'profile', 'records',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
@@ -110,6 +111,8 @@ service cloud.firestore {
         isMapListBounded(data.mockHistory, 50) &&
         (!('lastDiagnostic' in data) || data.lastDiagnostic == null || (data.lastDiagnostic is map && data.lastDiagnostic.size() <= 10)) &&
         isMapListBounded(data.customDecks, 50) &&
+        (!('cardNotes' in data) || (data.cardNotes is map && data.cardNotes.size() <= 1500)) &&
+        (!('mistakeBank' in data) || isMapListBounded(data.mistakeBank, 150)) &&
         data.examGoal is map && data.examGoal.size() <= 10 &&
         data.reminder is map && data.reminder.size() <= 10 &&
         data.furigana is map && data.furigana.size() <= 10 &&
@@ -173,8 +176,8 @@ service cloud.firestore {
               'masteredKotoba', 'hardKotoba', 'learnedBunpou',
               'completedDokkai', 'completedListening', 'activity',
               'accuracyHistory', 'quizSessions', 'mockHistory',
-              'lastDiagnostic', 'customDecks', 'examGoal', 'reminder',
-              'furigana', 'profile', 'records', 'updatedAt'
+              'lastDiagnostic', 'customDecks', 'cardNotes', 'mistakeBank',
+              'examGoal', 'reminder', 'furigana', 'profile', 'records', 'updatedAt'
             ])
           );
         allow delete: if isValidId(userId) &&

@@ -19,30 +19,32 @@ import {SrsFlashcardView} from './components/SrsFlashcardView';
 import {KanjiCharView} from './components/KanjiCharView';
 import {BunpouView, KontrasView, VocabListView} from './components/BunpouAndVocabView';
 import {OnomatopoeiaView} from './components/OnomatopoeiaView';
+import {N2TrapsView} from './components/N2TrapsView';
 import {CustomDecksView} from './components/CustomDecksView';
 import {DokkaiView} from './components/DokkaiView';
 import {MultiModelQuizView} from './components/MultiModelQuizView';
+import {N2FormatDrillsView} from './components/N2FormatDrillsView';
+import {MistakeBankView} from './components/MistakeBankView';
 import {DiagnosticView, ProductionDrillsView} from './components/PracticeAndQuizView';
 import {MockExamView} from './components/MockExamView';
 import {ProgressAnalyticsView} from './components/ProgressAnalyticsView';
-import {ONOMATOPOEIA_LIST} from './data';
+import {
+  BUNPOU_LIST,
+  DIAGNOSTIC_BANK,
+  DOKKAI_PASSAGES,
+  KONTRAS_GROUPS,
+  ONOMATOPOEIA_LIST,
+} from './data';
 
 const LEARN_TABS: {id: LearnSubTab; label: string}[] = [
   {id: 'srs', label: 'Flashcard SRS'},
   {id: 'kanji-char', label: 'Kanji Per Karakter'},
   {id: 'vocab-list', label: 'Daftar Kosakata'},
   {id: 'onomatopoeia', label: `Onomatope (${ONOMATOPOEIA_LIST.length})`},
-  {id: 'bunpou', label: 'Bunpou (80)'},
-  {id: 'kontras', label: 'Grammar Kontras'},
+  {id: 'bunpou', label: `Bunpou (${BUNPOU_LIST.length})`},
+  {id: 'kontras', label: `Grammar Kontras (${KONTRAS_GROUPS.length})`},
+  {id: 'traps', label: 'Jebakan N2'},
   {id: 'custom-decks', label: 'Deck Sendiri'},
-];
-
-const PRACTICE_TABS: {id: PracticeSubTab; label: string}[] = [
-  {id: 'quiz', label: 'Kuis 5 Model'},
-  {id: 'dokkai', label: 'Dokkai (32)'},
-  {id: 'mock', label: 'Mock Exam (180)'},
-  {id: 'drills', label: 'Latihan Produksi'},
-  {id: 'diagnostic', label: 'Diagnostik (474)'},
 ];
 
 export default function App() {
@@ -69,6 +71,10 @@ export default function App() {
     updateProfile,
     upsertCustomDeck,
     deleteCustomDeck,
+    setCardNote,
+    addMistakes,
+    resolveMistakeItem,
+    clearMistakes,
     restoreBackup,
     resetProgress,
   } = useAppState(pushToast);
@@ -81,11 +87,25 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [learnSub, setLearnSub] = useState<LearnSubTab>('srs');
-  const [practiceSub, setPracticeSub] = useState<PracticeSubTab>('quiz');
+  const [practiceSub, setPracticeSub] = useState<PracticeSubTab>('n2-formats');
   const [srsInitialDeck, setSrsInitialDeck] = useState<string>('kanji');
   const [furiOpen, setFuriOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+
+  const practiceTabs: {id: PracticeSubTab; label: string; highlight?: boolean}[] = [
+    {id: 'n2-formats', label: 'Format JLPT N2'},
+    {id: 'quiz', label: 'Kuis 5 Model'},
+    {id: 'dokkai', label: `Dokkai (${DOKKAI_PASSAGES.length})`},
+    {id: 'mock', label: 'Mock Exam (120)'},
+    {
+      id: 'mistakes',
+      label: `Bank Salah (${state.mistakeBank.length})`,
+      highlight: state.mistakeBank.length > 0,
+    },
+    {id: 'drills', label: 'Latihan Produksi'},
+    {id: 'diagnostic', label: `Diagnostik (${DIAGNOSTIC_BANK.length})`},
+  ];
 
   const handleNavigate = (tab: MainTab, sub?: LearnSubTab | PracticeSubTab) => {
     setActiveTab(tab);
@@ -157,12 +177,17 @@ export default function App() {
                 onRate={rateSrsCard}
                 onMarkStatus={markCardStatus}
                 onBulkClearStatus={bulkClearStatus}
+                onSetCardNote={setCardNote}
                 initialDeck={srsInitialDeck}
               />
             )}
             {learnSub === 'kanji-char' && <KanjiCharView />}
             {learnSub === 'vocab-list' && (
-              <VocabListView state={state} onMarkStatus={markCardStatus} />
+              <VocabListView
+                state={state}
+                onMarkStatus={markCardStatus}
+                onSetCardNote={setCardNote}
+              />
             )}
             {learnSub === 'onomatopoeia' && (
               <OnomatopoeiaView
@@ -175,7 +200,11 @@ export default function App() {
               />
             )}
             {learnSub === 'bunpou' && (
-              <BunpouView state={state} onToggleLearned={toggleLearnedBunpou} />
+              <BunpouView
+                state={state}
+                onToggleLearned={toggleLearnedBunpou}
+                onSetCardNote={setCardNote}
+              />
             )}
             {learnSub === 'kontras' && (
               <KontrasView
@@ -183,6 +212,16 @@ export default function App() {
                   recordQuizSession('bunpou', correct, total, correct * 8 + 5);
                   pushToast(`Grammar Kontras selesai: ${correct}/${total} benar!`, 'success');
                 }}
+              />
+            )}
+            {learnSub === 'traps' && (
+              <N2TrapsView
+                state={state}
+                onRecordQuiz={(cat, correct, total) => {
+                  recordQuizSession(cat, correct, total, correct * 8 + 5);
+                  pushToast(`Latihan Jebakan N2 selesai: ${correct}/${total} benar!`, 'success');
+                }}
+                onAddMistakes={addMistakes}
               />
             )}
             {learnSub === 'custom-decks' && (
@@ -207,7 +246,7 @@ export default function App() {
               aria-label="Submenu Latihan dan Ujian"
               className="flex gap-1.5 overflow-x-auto pb-1"
             >
-              {PRACTICE_TABS.map((t) => (
+              {practiceTabs.map((t) => (
                 <button
                   key={t.id}
                   type="button"
@@ -217,7 +256,9 @@ export default function App() {
                   className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                     practiceSub === t.id
                       ? 'bg-slate-900 text-white dark:bg-sky-600'
-                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                      : t.highlight
+                        ? 'border border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200'
+                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
                   }`}
                 >
                   {t.label}
@@ -225,6 +266,15 @@ export default function App() {
               ))}
             </div>
 
+            {practiceSub === 'n2-formats' && (
+              <N2FormatDrillsView
+                state={state}
+                onRecordResult={(cat, correct, total) => {
+                  recordQuizSession(cat, correct, total, correct * 10 + 3);
+                }}
+                onAddMistakes={addMistakes}
+              />
+            )}
             {practiceSub === 'dokkai' && (
               <DokkaiView
                 state={state}
@@ -232,6 +282,7 @@ export default function App() {
                   recordQuizSession('dokkai', correct, total, correct * 10 + 10, passageId);
                   pushToast(`Dokkai selesai: ${correct}/${total} benar.`, 'success');
                 }}
+                onAddMistakes={addMistakes}
               />
             )}
             {practiceSub === 'mock' && (
@@ -239,11 +290,27 @@ export default function App() {
                 state={state}
                 onFinishMock={(record, wrongIds) => {
                   recordMockExam(record, wrongIds);
+                  const maxPts = record.mode === 'full' ? 180 : 120;
                   pushToast(
-                    `Mock Exam selesai: ${record.totalScore}/180 (${record.passed ? 'Estimasi Lulus' : 'Perlu Penguatan'}).`,
+                    `Mock Exam selesai: ${record.totalScore}/${maxPts} (${record.passed ? 'Estimasi Lulus' : 'Perlu Penguatan'}).`,
                     record.passed ? 'success' : 'info'
                   );
                 }}
+                onAddMistakes={addMistakes}
+              />
+            )}
+            {practiceSub === 'mistakes' && (
+              <MistakeBankView
+                state={state}
+                onResolveMistake={(id) => {
+                  resolveMistakeItem(id);
+                  pushToast('Soal tuntas & dihapus dari Bank Salah!', 'success');
+                }}
+                onClearMistakes={() => {
+                  clearMistakes();
+                  pushToast('Bank Salah dikosongkan.', 'info');
+                }}
+                onNavigatePractice={(sub) => setPracticeSub(sub)}
               />
             )}
             {practiceSub === 'drills' && (
@@ -269,6 +336,7 @@ export default function App() {
                   pushToast('Ditandai Sulit & dijadwalkan ulang di SRS.', 'info');
                 }}
                 onToggleQuizFurigana={(enabled) => updateFurigana({quiz: enabled})}
+                onAddMistakes={addMistakes}
               />
             )}
             {practiceSub === 'diagnostic' && (
@@ -281,6 +349,7 @@ export default function App() {
                     'success'
                   );
                 }}
+                onAddMistakes={addMistakes}
               />
             )}
           </div>
