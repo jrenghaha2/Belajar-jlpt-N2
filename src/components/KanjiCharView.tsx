@@ -1,5 +1,17 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Eraser, Eye, EyeOff, Play, RotateCcw, Undo2, Volume2} from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Eraser,
+  Eye,
+  EyeOff,
+  Hash,
+  Play,
+  Square,
+  Undo2,
+  Volume2,
+} from 'lucide-react';
 import {KANJI_CHARS} from '../data';
 import type {JlptLevel, KanjiCharItem} from '../types';
 import {speakJapanese} from '../utils/tts';
@@ -27,16 +39,34 @@ function loadKanjiVGStrokes(): Promise<StrokeMap> {
   return strokeMapPromise;
 }
 
+const STROKE_START_RE = /^[Mm]\s*(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/;
+
+function getStrokeStartPoint(pathData: string): Point | null {
+  const match = STROKE_START_RE.exec(pathData.trim());
+  if (!match) return null;
+  const x = Number.parseFloat(match[1]);
+  const y = Number.parseFloat(match[2]);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return {
+    x: Math.max(7, Math.min(102, x)),
+    y: Math.max(7, Math.min(102, y)),
+  };
+}
+
 export function KanjiCharView() {
   const [search, setSearch] = useState('');
   const [level, setLevel] = useState<'ALL' | JlptLevel>('ALL');
   const [selectedChar, setSelectedChar] = useState<string>(KANJI_CHARS[0]?.char || '改');
+  const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(false);
   const [showGuide, setShowGuide] = useState(true);
+  const [showNumbers, setShowNumbers] = useState(true);
   const [animStep, setAnimStep] = useState<number>(-1);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [userStrokes, setUserStrokes] = useState<Point[][]>([]);
   const [strokeMap, setStrokeMap] = useState<StrokeMap | null>(strokeMapCache);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const detailPanelRef = useRef<HTMLDivElement | null>(null);
   const drawingRef = useRef<boolean>(false);
   const activeStrokeRef = useRef<Point[]>([]);
 
@@ -70,6 +100,11 @@ export function KanjiCharView() {
   const current: KanjiCharItem =
     KANJI_CHARS.find((k) => k.char === selectedChar) || KANJI_CHARS[0];
 
+  const currentFilteredIdx = useMemo(
+    () => filtered.findIndex((k) => k.char === current.char),
+    [filtered, current.char]
+  );
+
   // Validate stroke path count strictly against declared stroke count before enabling animation
   const validStrokePaths = useMemo(() => {
     const paths = strokeMap?.[current.char];
@@ -77,22 +112,58 @@ export function KanjiCharView() {
     return paths.length === current.strokes ? paths : [];
   }, [strokeMap, current.char, current.strokes]);
 
+  const strokeStartPoints = useMemo(
+    () => validStrokePaths.map((d) => getStrokeStartPoint(d)),
+    [validStrokePaths]
+  );
+
+  const handleSelectKanji = (char: string) => {
+    setSelectedChar(char);
+    setMobileShowDetail(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({top: 0, behavior: 'smooth'});
+      });
+    }
+  };
+
+  const stepFilteredKanji = (delta: number) => {
+    if (filtered.length === 0) return;
+    const baseIdx = currentFilteredIdx >= 0 ? currentFilteredIdx : 0;
+    const nextIdx = (baseIdx + delta + filtered.length) % filtered.length;
+    setSelectedChar(filtered[nextIdx].char);
+  };
+
   // Clear canvas strokes when switching kanji
   useEffect(() => {
     setUserStrokes([]);
     setAnimStep(-1);
+    setIsPlaying(false);
   }, [current.char]);
 
-  // Step-by-step stroke order playback
+  // Step-by-step stroke order auto-playback
   useEffect(() => {
-    if (animStep < 0) return;
+    if (!isPlaying || animStep < 0) return;
     if (animStep >= validStrokePaths.length) {
-      const t = window.setTimeout(() => setAnimStep(-1), 900);
+      const t = window.setTimeout(() => {
+        setIsPlaying(false);
+        setAnimStep(-1);
+      }, 900);
       return () => window.clearTimeout(t);
     }
-    const t = window.setTimeout(() => setAnimStep((s) => s + 1), 420);
+    const t = window.setTimeout(() => setAnimStep((s) => s + 1), 460);
     return () => window.clearTimeout(t);
-  }, [animStep, validStrokePaths.length]);
+  }, [isPlaying, animStep, validStrokePaths.length]);
+
+  const togglePlayStrokeOrder = () => {
+    if (isPlaying) {
+      setIsPlaying(false);
+      setAnimStep(-1);
+    } else {
+      setAnimStep(0);
+      setIsPlaying(true);
+    }
+  };
 
   // Redraw canvas whenever userStrokes change
   useEffect(() => {
@@ -154,8 +225,12 @@ export function KanjiCharView() {
 
   return (
     <div className="grid gap-5 lg:grid-cols-12">
-      {/* Left: Single-Kanji Picker */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
+      {/* Left: Single-Kanji Picker (hidden on mobile while viewing a kanji detail) */}
+      <div
+        className={`${
+          mobileShowDetail ? 'hidden lg:block' : 'block'
+        } rounded-xl border border-slate-200 bg-white p-4 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900`}
+      >
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -177,6 +252,19 @@ export function KanjiCharView() {
           </select>
         </div>
 
+        {/* Mobile quick-open bar for currently selected kanji */}
+        <button
+          type="button"
+          onClick={() => handleSelectKanji(current.char)}
+          className="mt-3 flex w-full items-center justify-between rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-left text-xs font-semibold text-sky-800 transition hover:bg-sky-100 lg:hidden dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200"
+        >
+          <span>
+            Ketuk kanji di bawah, atau buka urutan{' '}
+            <span className="jp text-sm font-bold">{current.char}</span> ({current.strokes} goresan)
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0" />
+        </button>
+
         <input
           type="search"
           value={search}
@@ -185,14 +273,14 @@ export function KanjiCharView() {
           className="mt-3 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         />
 
-        <div className="mt-3 grid max-h-[420px] grid-cols-5 gap-2 overflow-y-auto pr-1">
+        <div className="mt-3 grid max-h-[60vh] grid-cols-5 gap-2 overflow-y-auto pr-1 lg:max-h-[420px]">
           {filtered.map((k) => {
             const active = k.char === current.char;
             return (
               <button
                 key={k.char}
                 type="button"
-                onClick={() => setSelectedChar(k.char)}
+                onClick={() => handleSelectKanji(k.char)}
                 className={`flex flex-col items-center justify-center rounded-lg border py-2.5 transition ${
                   active
                     ? 'border-sky-500 bg-sky-50 text-sky-800 dark:border-sky-400 dark:bg-sky-500/15 dark:text-sky-200'
@@ -210,11 +298,46 @@ export function KanjiCharView() {
       </div>
 
       {/* Right: Kanji Details + Interactive Writing Canvas */}
-      <div className="space-y-4 lg:col-span-7">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+      <div
+        ref={detailPanelRef}
+        className={`${
+          mobileShowDetail ? 'block' : 'hidden lg:block'
+        } space-y-4 lg:col-span-7`}
+      >
+        {/* Mobile Back & Prev/Next Bar */}
+        <div className="flex items-center justify-between gap-2 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileShowDetail(false)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Daftar Kanji ({filtered.length})</span>
+          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => stepFilteredKanji(-1)}
+              aria-label="Kanji sebelumnya"
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => stepFilteredKanji(1)}
+              aria-label="Kanji berikutnya"
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
             <div className="flex items-center gap-4">
-              <div className="jp flex h-16 w-16 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-4xl font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+              <div className="jp flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-4xl font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
                 {current.char}
               </div>
               <div>
@@ -256,10 +379,12 @@ export function KanjiCharView() {
             <div className="sm:col-span-6">
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="font-semibold text-slate-700 dark:text-slate-300">
-                  Kanvas Latihan Tulis
+                  Kanvas &amp; Urutan Goresan
                 </span>
                 <span className="text-slate-500 tabular dark:text-slate-400">
-                  Goresan: {userStrokes.length} / {current.strokes}
+                  {animStep >= 0
+                    ? `Langkah ${Math.min(animStep + 1, validStrokePaths.length)} / ${validStrokePaths.length}`
+                    : `Goresan: ${userStrokes.length} / ${current.strokes}`}
                 </span>
               </div>
 
@@ -305,11 +430,42 @@ export function KanjiCharView() {
                         d={d}
                         fill="none"
                         stroke={idx === animStep ? '#dc2626' : '#0284c7'}
-                        strokeWidth={idx === animStep ? 4.2 : 2.8}
+                        strokeWidth={idx === animStep ? 4.4 : 2.9}
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       />
                     ))}
+                  {/* Numbered stroke start markers (1..N) */}
+                  {showNumbers &&
+                    validStrokePaths.length > 0 &&
+                    strokeStartPoints.map((pt, idx) => {
+                      if (!pt) return null;
+                      const isActiveStep = animStep === idx;
+                      const isCompletedStep = animStep >= 0 && idx < animStep;
+                      if (animStep >= 0 && idx > animStep) return null;
+                      if (animStep < 0 && !showGuide) return null;
+                      return (
+                        <g key={`num-${idx}`}>
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={isActiveStep ? 4.8 : 3.8}
+                            fill={isActiveStep ? '#dc2626' : isCompletedStep ? '#0284c7' : '#0f172a'}
+                            fillOpacity={isActiveStep ? 0.96 : 0.82}
+                          />
+                          <text
+                            x={pt.x}
+                            y={pt.y + 1.5}
+                            textAnchor="middle"
+                            fontSize={isActiveStep ? '5.2' : '4.4'}
+                            fontWeight="700"
+                            fill="#ffffff"
+                          >
+                            {idx + 1}
+                          </text>
+                        </g>
+                      );
+                    })}
                 </svg>
 
                 {/* Drawing Canvas */}
@@ -330,15 +486,32 @@ export function KanjiCharView() {
                 {validStrokePaths.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setAnimStep(0)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                    onClick={togglePlayStrokeOrder}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white ${
+                      isPlaying ? 'bg-rose-600 hover:bg-rose-700' : 'bg-sky-600 hover:bg-sky-700'
+                    }`}
                   >
-                    <Play className="h-3.5 w-3.5" />
+                    {isPlaying ? <Square className="h-3 w-3" /> : <Play className="h-3.5 w-3.5" />}
                     <span>
-                      {animStep >= 0
-                        ? `Goresan ${Math.min(animStep + 1, validStrokePaths.length)}/${validStrokePaths.length}`
-                        : 'Urutan Goresan'}
+                      {isPlaying
+                        ? `Stop (${Math.min(animStep + 1, validStrokePaths.length)}/${validStrokePaths.length})`
+                        : 'Putar Urutan'}
                     </span>
+                  </button>
+                )}
+                {validStrokePaths.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNumbers((n) => !n)}
+                    aria-pressed={showNumbers}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+                      showNumbers
+                        ? 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-200'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Hash className="h-3.5 w-3.5" />
+                    <span>Nomor</span>
                   </button>
                 )}
                 <button
@@ -347,7 +520,7 @@ export function KanjiCharView() {
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   {showGuide ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                  <span>{showGuide ? 'Sembunyi Panduan' : 'Tampil Panduan'}</span>
+                  <span>{showGuide ? 'Sembunyi' : 'Panduan'}</span>
                 </button>
                 <button
                   type="button"
@@ -369,6 +542,54 @@ export function KanjiCharView() {
                   <span>Bersihkan</span>
                 </button>
               </div>
+
+              {/* Interactive step-by-step stroke selector */}
+              {validStrokePaths.length > 0 && (
+                <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50/80 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>Pilih langkah goresan:</span>
+                    {animStep >= 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPlaying(false);
+                          setAnimStep(-1);
+                        }}
+                        className="font-semibold text-sky-700 hover:underline dark:text-sky-400"
+                      >
+                        Tampil Semua
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {validStrokePaths.map((_, idx) => {
+                      const active = animStep === idx;
+                      const done = animStep >= 0 && idx < animStep;
+                      return (
+                        <button
+                          key={`step-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setIsPlaying(false);
+                            setAnimStep(idx);
+                          }}
+                          aria-label={`Lihat goresan ke-${idx + 1}`}
+                          aria-pressed={active}
+                          className={`h-7 min-w-7 rounded-md px-1.5 text-xs font-semibold tabular transition ${
+                            active
+                              ? 'bg-rose-600 text-white'
+                              : done
+                                ? 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200'
+                                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                          }`}
+                        >
+                          {idx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Derived Compounds (熟語) */}
@@ -377,15 +598,6 @@ export function KanjiCharView() {
                 <h4 className="text-xs font-semibold text-slate-700 uppercase dark:text-slate-300">
                   Kata Turunan (<span className="jp">熟語</span>)
                 </h4>
-                {animStep >= 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setAnimStep(-1)}
-                    className="inline-flex items-center gap-1 text-[11px] text-rose-600"
-                  >
-                    <RotateCcw className="h-3 w-3" /> Stop animasi
-                  </button>
-                )}
               </div>
 
               <div className="mt-2.5 space-y-2">
@@ -416,8 +628,7 @@ export function KanjiCharView() {
               </div>
 
               <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                Tips: Tulis di kanvas menggunakan mouse atau sentuhan jari, lalu klik{' '}
-                <strong>Urutan Goresan</strong> untuk mengecek arah tarikan dari kiri-atas ke kanan-bawah.
+                Tips: Ketuk <strong>Putar Urutan</strong> atau angka langkah <strong>1–{current.strokes}</strong> untuk melihat tiap goresan secara berurutan, lalu latih langsung di kanvas.
               </p>
 
               <p className="mt-3 border-t border-slate-100 pt-2.5 text-[11px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
