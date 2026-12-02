@@ -15,6 +15,7 @@ import {
   ToastHost,
 } from './components/ShellComponents';
 import {HomeView} from './components/HomeView';
+import {JapaneseBackdrop} from './components/JapaneseBackdrop';
 
 const SrsFlashcardView = lazy(() =>
   import('./components/SrsFlashcardView').then((m) => ({default: m.SrsFlashcardView}))
@@ -161,7 +162,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20 text-slate-900 md:pb-10 dark:bg-slate-950 dark:text-slate-100">
+    <div className="jp-sakura-stage relative min-h-screen pb-20 text-slate-900 md:pb-10 dark:text-slate-100">
+      <JapaneseBackdrop dark={dark} />
+      <div className="relative z-10">
       <Header
         activeTab={activeTab}
         onTabChange={(t) => handleNavigate(t)}
@@ -464,6 +467,7 @@ export default function App() {
       />
 
       <ToastHost toasts={toasts} onDismiss={dismissToast} />
+      </div>
     </div>
   );
 }

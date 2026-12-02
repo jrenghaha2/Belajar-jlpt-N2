@@ -450,8 +450,11 @@ export function KanjiCharView() {
                             cx={pt.x}
                             cy={pt.y}
                             r={isActiveStep ? 4.8 : 3.8}
-                            fill={isActiveStep ? '#dc2626' : isCompletedStep ? '#0284c7' : '#0f172a'}
-                            fillOpacity={isActiveStep ? 0.96 : 0.82}
+                            fill={isActiveStep ? '#dc2626' : isCompletedStep ? '#0284c7' : '#334155'}
+                            fillOpacity={isActiveStep ? 0.96 : 0.88}
+                            stroke="#ffffff"
+                            strokeOpacity={0.55}
+                            strokeWidth="0.6"
                           />
                           <text
                             x={pt.x}

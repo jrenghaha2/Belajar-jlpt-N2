@@ -87,7 +87,7 @@ export function Header({
   const displayName = state.profile?.displayName || firebaseUser?.displayName || 'Pembelajar N2';
   const initial = displayName.trim().charAt(0).toUpperCase() || 'N';
   return (
-    <header className="sticky top-0 z-40 h-14 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+    <header className="sticky top-0 z-40 h-14 border-b border-rose-200/45 bg-white/70 backdrop-blur-md shadow-[0_1px_12px_rgba(15,23,42,0.04)] dark:border-slate-700/50 dark:bg-slate-900/72">
       <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-3 px-4">
         {/* Zone 1: Brand */}
         <button
@@ -269,7 +269,7 @@ export function MobileBottomNav({
   return (
     <nav
       aria-label="Navigasi seluler"
-      className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95"
+      className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-rose-200/45 bg-white/78 backdrop-blur-md md:hidden dark:border-slate-700/50 dark:bg-slate-900/78"
     >
       <div className="grid grid-cols-4">
         {NAV_ITEMS.map((item) => {

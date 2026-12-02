@@ -119,3 +119,95 @@ ruby rt {
 .dark ::-webkit-scrollbar-thumb {
   background: rgba(100, 116, 139, 0.45);
 }
+
+/* Gentle compositor-only drifting sakura petals along outer margins */
+@keyframes jp-petal-fall {
+  0% {
+    transform: translate3d(0, -5vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate3d(var(--jp-drift-x, 28px), 52vh, 0) rotate(165deg);
+    opacity: 0.6;
+  }
+  88% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(calc(var(--jp-drift-x, 28px) * 1.4), 108vh, 0) rotate(330deg);
+    opacity: 0;
+  }
+}
+
+.jp-sakura-petal {
+  animation-name: jp-petal-fall;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jp-sakura-petal {
+    display: none;
+  }
+}
+
+/* Translucent shoji-glass cards over the Japanese watercolor backdrop */
+:root:not(.dark) .jp-sakura-stage main :is(div, section, article, button).bg-white {
+  background-color: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(12px) saturate(1.15);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15);
+  border-color: rgba(226, 232, 240, 0.78);
+  box-shadow:
+    0 4px 18px rgba(15, 23, 42, 0.045),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+:root:not(.dark) .jp-sakura-stage main button.bg-white:hover {
+  background-color: rgba(255, 255, 255, 0.9);
+}
+
+:root:not(.dark) .jp-sakura-stage main :is(div, section, article).bg-slate-50 {
+  background-color: rgba(248, 250, 252, 0.76);
+}
+
+.dark .jp-sakura-stage main :is(div, section, article, button).dark\:bg-slate-900 {
+  background-color: rgba(15, 23, 42, 0.74);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-color: rgba(148, 163, 184, 0.18);
+  box-shadow:
+    0 6px 24px rgba(2, 6, 23, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.dark .jp-sakura-stage main button.dark\:bg-slate-900:hover {
+  background-color: rgba(30, 41, 59, 0.84);
+}
+
+.dark .jp-sakura-stage main :is(div, section, article, button).dark\:bg-slate-800 {
+  background-color: rgba(30, 41, 59, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.dark .jp-sakura-stage main button.dark\:bg-slate-800:hover {
+  background-color: rgba(51, 65, 85, 0.85);
+}
+
+.dark .jp-sakura-stage main :is(div, section, article).dark\:bg-slate-950 {
+  background-color: rgba(8, 13, 26, 0.78);
+}
+
+/* Keep Kanji writing pad crisp for stroke readability */
+:root:not(.dark) .jp-sakura-stage main div:has(> canvas) {
+  background-color: rgba(255, 255, 255, 0.88);
+}
+
+.dark .jp-sakura-stage main div:has(> canvas) {
+  background-color: rgba(9, 14, 28, 0.88);
+}
+
