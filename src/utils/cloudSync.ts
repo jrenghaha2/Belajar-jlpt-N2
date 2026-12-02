@@ -1,17 +1,10 @@
 import type {User} from 'firebase/auth';
-import {
-  doc,
-  getDoc,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  type Unsubscribe,
-} from 'firebase/firestore';
-import {db, handleFirestoreError, OperationType} from '../firebase';
+import type {Unsubscribe} from 'firebase/firestore';
+import {getFirebaseServices, handleFirestoreError, OperationType} from '../firebase';
 import type {AppState, UserProfile} from '../types';
-import {validateAndNormalizeState} from './storage';
 import {sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
+import {validateAndNormalizeState} from './storage';
+import {sanitizeSyncMeta} from './syncMerge';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -53,11 +46,12 @@ function sanitizeProfileFields(
  * Enforces every schema & volumetric bound declared in firebase-blueprint.json
  * and firestore.rules before any outgoing write.
  */
-function buildMutableProgressPayload(state: AppState) {
+export function buildMutableProgressPayload(state: AppState) {
   const srsEntries = Object.entries(state.srs).slice(0, 3000);
   const activityEntries = Object.entries(state.activity).slice(-1000);
 
-  const safeDisplayName = (state.profile?.displayName || 'Pembelajar N2').trim().slice(0, 60) || 'Pembelajar N2';
+  const safeDisplayName =
+    (state.profile?.displayName || 'Pembelajar N2').trim().slice(0, 60) || 'Pembelajar N2';
   const safeAvatarColor = HEX_COLOR_RE.test(state.profile?.avatarColor || '')
     ? state.profile.avatarColor
     : '#0284c7';
@@ -93,10 +87,15 @@ function buildMutableProgressPayload(state: AppState) {
       avatarColor: safeAvatarColor,
     },
     records: stripUndefined(state.records),
+    syncMeta: sanitizeSyncMeta(state.syncMeta),
   });
 }
 
 export async function ensureUserProfileDoc(user: User, profile: UserProfile): Promise<void> {
+  const [{db, auth}, {doc, getDoc, serverTimestamp, setDoc, updateDoc}] = await Promise.all([
+    getFirebaseServices(),
+    import('firebase/firestore'),
+  ]);
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   const fields = sanitizeProfileFields(user, profile);
@@ -106,7 +105,7 @@ export async function ensureUserProfileDoc(user: User, profile: UserProfile): Pr
     const snap = await getDoc(ref);
     exists = snap.exists();
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    handleFirestoreError(error, OperationType.GET, path, auth);
   }
 
   if (!exists) {
@@ -118,7 +117,7 @@ export async function ensureUserProfileDoc(user: User, profile: UserProfile): Pr
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleFirestoreError(error, OperationType.CREATE, path, auth);
     }
   } else {
     try {
@@ -127,7 +126,7 @@ export async function ensureUserProfileDoc(user: User, profile: UserProfile): Pr
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleFirestoreError(error, OperationType.UPDATE, path, auth);
     }
   }
 }
@@ -135,6 +134,10 @@ export async function ensureUserProfileDoc(user: User, profile: UserProfile): Pr
 export async function pullCloudProgress(
   uid: string
 ): Promise<{exists: boolean; state: AppState | null}> {
+  const [{db, auth}, {doc, getDoc}] = await Promise.all([
+    getFirebaseServices(),
+    import('firebase/firestore'),
+  ]);
   const path = `users/${uid}/progress/main`;
   const ref = doc(db, 'users', uid, 'progress', 'main');
   try {
@@ -145,7 +148,7 @@ export async function pullCloudProgress(
     const normalized = validateAndNormalizeState(snap.data());
     return {exists: true, state: normalized};
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    handleFirestoreError(error, OperationType.GET, path, auth);
   }
 }
 
@@ -154,6 +157,10 @@ export async function pushCloudProgress(
   state: AppState,
   docExistsHint?: boolean
 ): Promise<void> {
+  const [{db, auth}, {doc, getDoc, serverTimestamp, setDoc, updateDoc}] = await Promise.all([
+    getFirebaseServices(),
+    import('firebase/firestore'),
+  ]);
   const path = `users/${uid}/progress/main`;
   const ref = doc(db, 'users', uid, 'progress', 'main');
   const mutableFields = buildMutableProgressPayload(state);
@@ -164,7 +171,7 @@ export async function pushCloudProgress(
       const snap = await getDoc(ref);
       exists = snap.exists();
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, path);
+      handleFirestoreError(error, OperationType.GET, path, auth);
     }
   }
 
@@ -178,7 +185,7 @@ export async function pushCloudProgress(
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      handleFirestoreError(error, OperationType.CREATE, path, auth);
     }
   } else {
     try {
@@ -187,16 +194,20 @@ export async function pushCloudProgress(
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      handleFirestoreError(error, OperationType.UPDATE, path, auth);
     }
   }
 }
 
-export function subscribeCloudProgress(
+export async function subscribeCloudProgress(
   uid: string,
   onRemoteState: (remote: AppState) => void,
   onSyncError?: (error: unknown) => void
-): Unsubscribe {
+): Promise<Unsubscribe> {
+  const [{db, auth}, {doc, onSnapshot}] = await Promise.all([
+    getFirebaseServices(),
+    import('firebase/firestore'),
+  ]);
   const path = `users/${uid}/progress/main`;
   const ref = doc(db, 'users', uid, 'progress', 'main');
   return onSnapshot(
@@ -211,7 +222,7 @@ export function subscribeCloudProgress(
     (error) => {
       if (onSyncError) onSyncError(error);
       try {
-        handleFirestoreError(error, OperationType.GET, path);
+        handleFirestoreError(error, OperationType.GET, path, auth);
       } catch {
         // Logged by handleFirestoreError; surfaced to caller via onSyncError
       }

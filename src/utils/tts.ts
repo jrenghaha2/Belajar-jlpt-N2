@@ -25,7 +25,98 @@ function pickJapaneseVoices(): {
 }
 
 let fallbackAudio: HTMLAudioElement | null = null;
+let activeListeningAudio: HTMLAudioElement | null = null;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
+
+function resolvePublicAssetUrl(relativePath: string): string {
+  if (/^https?:\/\//i.test(relativePath) || relativePath.startsWith('/')) {
+    return relativePath;
+  }
+  const base =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as {env?: {BASE_URL?: string}}).env?.BASE_URL) ||
+    '/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  return `${normalizedBase}${relativePath.replace(/^\/+/, '')}`;
+}
+
+export function stopListeningAudio(): void {
+  if (!activeListeningAudio) return;
+  try {
+    activeListeningAudio.pause();
+    activeListeningAudio.currentTime = 0;
+  } catch {
+    // Ignore pause error
+  }
+  activeListeningAudio = null;
+}
+
+/**
+ * Plays a pre-rendered dual-speaker listening MP3 track with playback speed,
+ * live progress callback (0..1), and automatic cleanup handle.
+ */
+export function playListeningAudio(
+  audioUrl: string,
+  options: {
+    rate: number;
+    onProgress?: (progress: number, currentSec: number, durationSec: number) => void;
+    onComplete?: () => void;
+    onError?: () => void;
+  }
+): () => void {
+  stopSpeaking();
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+    options.onError?.();
+    return () => {};
+  }
+
+  let cancelled = false;
+  const audio = new Audio(resolvePublicAssetUrl(audioUrl));
+  audio.preload = 'auto';
+  audio.playbackRate = Math.max(0.6, Math.min(1.5, options.rate));
+  activeListeningAudio = audio;
+
+  const emitProgress = () => {
+    if (cancelled) return;
+    const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+    const current = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    const pct = duration > 0 ? Math.min(1, Math.max(0, current / duration)) : 0;
+    options.onProgress?.(pct, current, duration);
+  };
+
+  audio.ontimeupdate = emitProgress;
+  audio.onloadedmetadata = emitProgress;
+  audio.onended = () => {
+    if (cancelled) return;
+    if (activeListeningAudio === audio) activeListeningAudio = null;
+    options.onProgress?.(1, audio.duration || 0, audio.duration || 0);
+    options.onComplete?.();
+  };
+  audio.onerror = () => {
+    if (cancelled) return;
+    if (activeListeningAudio === audio) activeListeningAudio = null;
+    options.onError?.();
+  };
+
+  audio.play().catch(() => {
+    if (cancelled) return;
+    if (activeListeningAudio === audio) activeListeningAudio = null;
+    options.onError?.();
+  });
+
+  return () => {
+    cancelled = true;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch {
+      // Ignore cleanup error
+    }
+    if (activeListeningAudio === audio) {
+      activeListeningAudio = null;
+    }
+  };
+}
 
 function playGoogleTtsFallback(text: string, rate = 0.95, onEnd?: () => void): boolean {
   if (typeof window === 'undefined' || typeof Audio === 'undefined') {
@@ -58,6 +149,7 @@ function playGoogleTtsFallback(text: string, rate = 0.95, onEnd?: () => void): b
 
 export function stopSpeaking(): void {
   activeUtterance = null;
+  stopListeningAudio();
   if (fallbackAudio) {
     try {
       fallbackAudio.pause();

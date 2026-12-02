@@ -52,6 +52,14 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
 
+    function isValidSyncMeta(meta) {
+      return meta is map &&
+        meta.keys().hasAll(['fieldUpdatedAt', 'tombstones']) &&
+        meta.keys().hasOnly(['fieldUpdatedAt', 'tombstones']) &&
+        meta.fieldUpdatedAt is map && meta.fieldUpdatedAt.size() <= 1000 &&
+        meta.tombstones is map && meta.tombstones.size() <= 1000;
+    }
+
     // ==================== VALIDATION BLUEPRINTS ====================
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'avatarColor', 'createdAt', 'updatedAt']) &&
@@ -84,7 +92,7 @@ service cloud.firestore {
           'learnedBunpou', 'completedDokkai', 'completedListening',
           'activity', 'accuracyHistory', 'quizSessions', 'mockHistory',
           'lastDiagnostic', 'customDecks', 'cardNotes', 'mistakeBank',
-          'examGoal', 'reminder', 'furigana', 'profile', 'records',
+          'examGoal', 'reminder', 'furigana', 'profile', 'records', 'syncMeta',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
@@ -118,6 +126,7 @@ service cloud.firestore {
         data.furigana is map && data.furigana.size() <= 10 &&
         data.profile is map && data.profile.size() <= 10 &&
         data.records is map && data.records.size() <= 10 &&
+        (!('syncMeta' in data) || isValidSyncMeta(data.syncMeta)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -177,7 +186,7 @@ service cloud.firestore {
               'completedDokkai', 'completedListening', 'activity',
               'accuracyHistory', 'quizSessions', 'mockHistory',
               'lastDiagnostic', 'customDecks', 'cardNotes', 'mistakeBank',
-              'examGoal', 'reminder', 'furigana', 'profile', 'records', 'updatedAt'
+              'examGoal', 'reminder', 'furigana', 'profile', 'records', 'syncMeta', 'updatedAt'
             ])
           );
         allow delete: if isValidId(userId) &&

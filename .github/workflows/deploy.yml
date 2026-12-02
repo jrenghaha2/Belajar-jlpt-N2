@@ -1,7 +1,11 @@
-name: Deploy N2 Jago to GitHub Pages
+name: CI & Deploy N2 Jago to GitHub Pages
 
 on:
   push:
+    branches:
+      - main
+      - master
+  pull_request:
     branches:
       - main
       - master
@@ -17,26 +21,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  verify-and-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Bun (single lockfile bun.lock)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Node.js & Java (for Firestore Emulator & ESLint)
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Install dependencies
+      - name: Install dependencies from bun.lock
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript typecheck (lint)
+        run: bun run lint
+
+      - name: Firestore Security Rules lint
+        run: bun run lint:rules
+
+      - name: Unit & Data Integrity tests
+        run: bun run test
+
+      - name: Firestore Emulator Sync & Rules tests
         run: |
-          if [ -f package-lock.json ]; then
-            npm ci --legacy-peer-deps --no-audit --no-fund
-          else
-            npm install --legacy-peer-deps --no-audit --no-fund
-          fi
+          npx --yes firebase-tools emulators:exec --only firestore --project demo-n2-jago-emulator "bun run test:emulator"
 
       - name: Setup GitHub Pages
+        if: github.event_name != 'pull_request'
         id: pages
         uses: actions/configure-pages@v5
 
@@ -50,22 +68,24 @@ jobs:
             export VITE_BASE_PATH="/${REPO_NAME}/"
           fi
           echo "Building with VITE_BASE_PATH=$VITE_BASE_PATH"
-          npm run build
+          bun run build
           rm -rf dist/assets/aistudio
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
 
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: verify-and-build
     steps:
       - name: Deploy to GitHub Pages
         id: deployment

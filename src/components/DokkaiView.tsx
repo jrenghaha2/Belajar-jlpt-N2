@@ -17,6 +17,17 @@ const CATEGORIES: {id: 'ALL' | DokkaiCategory; label: string}[] = [
   {id: 'Informasi', label: 'Pencarian Info (検索)'},
 ];
 
+const QUESTION_TYPE_LABEL: Record<string, string> = {
+  mainidea: 'Ide Utama',
+  detail: 'Detail Teks',
+  infer: 'Inferensi',
+  alasan: 'Alasan',
+  tujuan: 'Tujuan',
+  kata: 'Makna Ungkapan',
+  compare: 'Perbandingan',
+  info: 'Pencarian Info',
+};
+
 function formatMmSs(sec: number): string {
   const abs = Math.abs(sec);
   const m = Math.floor(abs / 60);
@@ -462,6 +473,11 @@ export function DokkaiView({
                 const revealed = picked !== undefined;
                 return (
                   <div key={qIdx} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-400">
+                        {QUESTION_TYPE_LABEL[q.type] || q.type}
+                      </span>
+                    </div>
                     <p className="jp text-sm font-semibold text-slate-900 dark:text-white">
                       問{qIdx + 1}. <RubyText html={q.q} showFurigana={state.furigana.dokkai} />
                     </p>

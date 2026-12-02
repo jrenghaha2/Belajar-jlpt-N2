@@ -1,1 +1,1082 @@
-[{"q":"雨が降りそうだから、傘を持って行く____。","opts":["ことにした","ことになった","ものだ","はずだ"],"a":0,"cat":"n3","type":"Grammar selection","d":"Keputusan sendiri → 〜ことにした. 〜ことになった = keputusan dari luar/peraturan.","tags":[]},{"q":"さっきご飯を食べた____なのに、もうお腹が空いた。","opts":["ばかり","ところ","ほど","くらい"],"a":0,"cat":"n3","type":"Grammar selection","d":"〜たばかり = baru saja melakukan.","tags":[]},{"q":"「彼女は明るい性格だ」— 明るい artinya…","opts":["cerah","periang","gelap","pemalu"],"a":1,"cat":"n3","type":"Meaning","d":"明るい untuk sifat = ceria, periang.","tags":[]},{"q":"疲れた時は無理せず休む____。","opts":["ものだ","ことだ","わけだ","はずだ"],"a":1,"cat":"n3","type":"Grammar selection","d":"〜ことだ = nasihat lembut \"sebaiknya ~\".","tags":["p27"]},{"q":"風邪をひいた____、学校を休んだ。","opts":["ので","のに","ても","なら"],"a":0,"cat":"n3","type":"Cloze","d":"〜ので = sebab yang netral dan sopan.","tags":[]},{"q":"実家に帰る____、故郷の味が懐かしくなる。","opts":["たびに","あいだ","ほど","まま"],"a":0,"cat":"n3","type":"Grammar selection","d":"〜たびに = setiap kali ~.","tags":["p42"]},{"q":"「彼女は派手な服が好きだ」— <ruby>派手<rt>はで</rt></ruby> の読み方は…","opts":["はで","はて","ぱで","ばで"],"a":0,"cat":"n3","type":"Reading","d":"<ruby>派手<rt>はで</rt></ruby> = はで, mencolok.","tags":["w25"]},{"q":"「彼は約束を守る人だ」— 守る の読み方は…","opts":["まもる","もる","まもえる","まもめる"],"a":0,"cat":"n3","type":"Reading","d":"守る = まもる, menepati/menjaga.","tags":[]},{"q":"この荷物は重____、一人では持てない。","opts":["すぎて","がちで","っぽくて","づらくて"],"a":0,"cat":"n3","type":"Cloze","d":"〜すぎる = kelewat ~.","tags":[]},{"q":"「慎重な人」とは、どんな人ですか。","opts":["すぐ決める人","よく考えてから行動する人","何でも話す人","すぐ怒る人"],"a":1,"cat":"n3","type":"Contextual vocabulary","d":"<ruby>慎重<rt>しんちょう</rt></ruby> = bertindak setelah berpikir matang.","tags":["w22"]},{"q":"「職場」の読み方は…","opts":["しょくば","しょくばあ","しょっば","しょくばん"],"a":0,"cat":"n3","type":"Reading","d":"職場 = しょくば, tempat kerja.","tags":[]},{"q":"「思い出す」の意味は…","opts":["melupakan","teringat kembali","menyesal","berharap"],"a":1,"cat":"n3","type":"Meaning","d":"思い出す = teringat kembali, mengingat.","tags":[]},{"q":"Susunan yang benar: 「昨日・友達と・映画を・見に行った」","opts":["昨日、友達と映画を見に行った。","昨日、映画を友達と見に行った。","友達と昨日、見に行った映画を。","映画を昨日、友達と見に行った。"],"a":0,"cat":"n3","type":"Sentence ordering","words":["昨日、","友達と","映画を","見に行った。"],"d":"Urutan natural: waktu → partner → objek → tujuan-gerakan.","tags":[]},{"q":"10年も住んでいたんだから、京都に詳しい____。","opts":["わけだ","わけではない","わけがない","わけにはいかない"],"a":0,"cat":"bridge","type":"Grammar contrast","d":"Kesimpulan logis dari fakta → 〜わけだ.","tags":["p46","p3"]},{"q":"彼の行動は理解し____。","opts":["にくい","づらい","がたい","かねない"],"a":2,"cat":"bridge","type":"Grammar contrast","d":"Sulit dipahami secara mental → 〜がたい (信じがたい, 理解しがたい).","tags":["p18","p49"]},{"q":"彼は怒り____から、注意した方がいい。","opts":["がち","っぽい","気味","がたい"],"a":1,"cat":"bridge","type":"Grammar contrast","d":"Sifat \"gampang marah\" → 怒りっぽい. 〜がち = kecenderungan kejadian.","tags":["p20","p19"]},{"q":"この店は値段の____、量が多い。","opts":["に比べて","わりに","に対して","にとって"],"a":1,"cat":"bridge","type":"Grammar contrast","d":"\"Untuk harganya, porsinya banyak\" → 〜わりに (tak sebanding ekspektasi).","tags":["p7","p8"]},{"q":"この問題は私____とても重要だ。","opts":["に対して","にとって","によって","に比べて"],"a":1,"cat":"bridge","type":"Grammar contrast","d":"Sudut pandang \"bagiku\" → 〜にとって.","tags":["p10","p9"]},{"q":"毎日練習した____、試合に勝てた。","opts":["せいで","おかげで","ため","せいか"],"a":1,"cat":"bridge","type":"Grammar contrast","d":"Hasil positif → 〜おかげで.","tags":["p13","p14"]},{"q":"傘を買った____、一度も使っていない。","opts":["ものの","ものを","ことに","ことか"],"a":0,"cat":"bridge","type":"Grammar selection","d":"〜ものの = \"sudah ~ tetapi (hasil tak sesuai)\".","tags":["p25"]},{"q":"彼の日本語は先生も驚く____上手だ。","opts":["ほど","ずつ","ばかり","だけ"],"a":0,"cat":"bridge","type":"Grammar contrast","d":"Tingkat ekstrem \"sampai guru pun terkejut\" → 〜ほど.","tags":["p23","p24"]},{"q":"「する」を「〜ざるを得ない」に直すと…","opts":["しざるを得ない","せざるを得ない","するざるを得ない","すざるを得ない"],"a":1,"cat":"bridge","type":"Sentence transformation","d":"Pengecualian penting: する → せざるを得ない.","tags":["p1"]},{"q":"会社の方針には従わ____。","opts":["ざるを得ない","しかない","わけではない","ことだ"],"a":0,"cat":"bridge","type":"Grammar contrast","d":"Formal, tak ada pilihan → 〜ざるを得ない.","tags":["p1"]},{"q":"全部が悪い____。一部は良かった。","opts":["わけがない","わけではない","どころか","ものの"],"a":1,"cat":"bridge","type":"Grammar contrast","d":"Sangkal sebagian → 〜わけではない.","tags":["p3","p6"]},{"q":"締め切りが明日なら、<ruby>徹夜<rt>てつや</rt></ruby>する____。","opts":["しかない","ものだ","はずだ","わけがない"],"a":0,"cat":"bridge","type":"Grammar contrast","d":"\"Cuma bisa begadang\" (kasual) → 〜しかない. Formal: せざるを得ない.","tags":["p1"]},{"q":"Susunan yang benar: 「締め切り・があるので・終わらせ・ざるを得ない」","opts":["締め切りがあるので、終わらせざるを得ない。","終わらせざるを得ないので、締め切りがある。","締め切りが終わらせるので、あるざるを得ない。","ざるを得ない締め切りがあるので、終わらせる。"],"a":0,"cat":"bridge","type":"Sentence ordering","words":["締め切り","があるので、","終わらせ","ざるを得ない。"],"d":"Sebab (締め切りがあるので) + kewajiban (終わらせざるを得ない).","tags":["p1"]},{"q":"この仕事は給料が安い____、やりがいがある。","opts":["だけに","わりに","ばかりに","くせに"],"a":1,"cat":"n2g","type":"Grammar selection","d":"〜わりに: kenyataan tak sebanding perkiraan umum.","tags":["p7"]},{"q":"電車が遅れたので、約束の時間に遅れざるを____。","opts":["限らない","過ぎない","足りない","得ない"],"a":3,"cat":"n2g","type":"Grammar selection","d":"〜ざるを得ない = terpaksa harus ~.","tags":["p1"]},{"q":"顔色が悪い。彼は疲れている____。","opts":["わけがない","どころか","に違いない","ばかりか"],"a":2,"cat":"n2g","type":"Grammar selection","d":"〜に違いない: kesimpulan yakin dari bukti.","tags":["p2"]},{"q":"この調査は10年____行われた。","opts":["に対して","にわたって","にとって","に反して"],"a":1,"cat":"n2g","type":"Grammar selection","d":"〜にわたって = jangkauan waktu/wilayah yang luas.","tags":["p31"]},{"q":"彼は頭がいい____、性格もいい。","opts":["どころか","ものの","ばかりか","あげく"],"a":2,"cat":"n2g","type":"Grammar selection","d":"〜ばかりか = bukan hanya ~ bahkan ~.","tags":["p4"]},{"q":"一度引き受けた____、最後までやるべきだ。","opts":["ばかりか","からには","ことか","わけではない"],"a":1,"cat":"n2g","type":"Grammar selection","d":"〜からには = karena sudah ~ (konsekuensinya harus dijalani).","tags":["p40"]},{"q":"この成功はチーム全員の努力____。","opts":["にすぎない","にほかならない","わけがない","どころか"],"a":1,"cat":"n2g","type":"Grammar selection","d":"〜にほかならない = tidak lain adalah ~ (penegasan).","tags":["p36"]},{"q":"注意された____、彼は同じミスをした。","opts":["にもかかわらず","おかげで","ばかりか","ことに"],"a":0,"cat":"n2g","type":"Grammar selection","d":"〜にもかかわらず = padahal sudah ~ (kontras kuat).","tags":["p34"]},{"q":"新しい法案____、議論が続いている。","opts":["について","をめぐって","に対して","にとって"],"a":1,"cat":"n2g","type":"Grammar selection","d":"〜をめぐって = perdebatan seputar isu.","tags":["p33"]},{"q":"結果が分かり____、連絡します。","opts":["次第","最中","うちに","ことに"],"a":0,"cat":"n2g","type":"Grammar selection","d":"Vます + 次第 = segera setelah selesai (formal).","tags":["p39"]},{"q":"会議の____に電話が鳴ってしまった。","opts":["次第","最中","以来","途中"],"a":1,"cat":"n2g","type":"Grammar selection","d":"〜最中に = di tengah-tengah sedang ~.","tags":["p38"]},{"q":"この時期は体調を崩し____だ。","opts":["がち","っぽい","気味","がたい"],"a":0,"cat":"n2g","type":"Grammar contrast","d":"Kecenderungan berulang (negatif) → 〜がち.","tags":["p19","p20"]},{"q":"初めて一人で海外に行った時、どれほど心細かった____。","opts":["ものか","ことか","わけだ","はずだ"],"a":1,"cat":"n2g","type":"Grammar selection","d":"〜ことか = seruan perasaan mendalam.","tags":["p5"]},{"q":"学生のうちに勉強しておく____。","opts":["べきだ","はずだ","わけだ","ものか"],"a":0,"cat":"n2g","type":"Grammar selection","d":"〜べきだ = seharusnya (nasihat tegas).","tags":["p37"]},{"q":"「紛らわしい」artinya adalah…","opts":["menjengkelkan","membingungkan","memalukan","melelahkan"],"a":1,"cat":"n2v","type":"Meaning","d":"<ruby>紛らわしい<rt>まぎらわしい</rt></ruby> (まぎらわしい) = membingungkan, mudah tertukar.","tags":["w31"]},{"q":"「諦める」artinya adalah…","opts":["berusaha","melanjutkan","mengulangi","menyerah"],"a":3,"cat":"n2v","type":"Meaning","d":"<ruby>諦める<rt>あきらめる</rt></ruby> (あきらめる) = menyerah.","tags":["w3"]},{"q":"駅でうっかり財布を____しまった。","opts":["拾って","落として","隠して","捨てて"],"a":1,"cat":"n2v","type":"Contextual vocabulary","d":"落とす = menjatuhkan/kehilangan. うっかり = tanpa sengaja.","tags":["w59"]},{"q":"「我慢する」artinya adalah…","opts":["berbicara kasar","menahan diri","melupakan","membuang waktu"],"a":1,"cat":"n2v","type":"Meaning","d":"<ruby>我慢する<rt>がまんする</rt></ruby> = menahan diri / bersabar.","tags":["w20"]},{"q":"Kata untuk \"mendesak / mempercepat balasan\" adalah…","opts":["<ruby>促す<rt>うながす</rt></ruby>","<ruby>省く<rt>はぶく</rt></ruby>","<ruby>費やす<rt>ついやす</rt></ruby>","<ruby>臨む<rt>のぞむ</rt></ruby>"],"a":0,"cat":"n2v","type":"Recall","d":"<ruby>促す<rt>うながす</rt></ruby> (うながす) = mendesak, mendorong.","tags":["w65"]},{"q":"<ruby>責任<rt>せきにん</rt></ruby>が____仕事だ。","opts":["<ruby>伴う<rt>ともなう</rt></ruby>","<ruby>基づく<rt>もとづく</rt></ruby>","<ruby>及ぶ<rt>およぶ</rt></ruby>","<ruby>応じる<rt>おうじる</rt></ruby>"],"a":0,"cat":"n2v","type":"Contextual vocabulary","d":"<ruby>責任<rt>せきにん</rt></ruby>が<ruby>伴う<rt>ともなう</rt></ruby> = disertai tanggung jawab (kolokasi umum).","tags":["w66"]},{"q":"無駄な手順を____、効率が上がった。","opts":["省いたら","含んだら","遂げたら","果たしたら"],"a":0,"cat":"n2v","type":"Cloze","d":"<ruby>省く<rt>はぶく</rt></ruby> (はぶく) = menghilangkan/melewati bagian tak perlu.","tags":["w69"]},{"q":"罠に____。","opts":["陥った","挑んだ","臨んだ","妨げた"],"a":0,"cat":"n2v","type":"Cloze","d":"<ruby>陥る<rt>おちいる</rt></ruby> (おちいる) = terjerumus.","tags":["w85"]},{"q":"「勘違い」artinya adalah…","opts":["salah paham","kebetulan","keraguan","kesepakatan"],"a":0,"cat":"n2v","type":"Meaning","d":"<ruby>勘違い<rt>かんちがい</rt></ruby> = salah paham, keliru mengira.","tags":["w48"]},{"q":"「素直な人」とは、どんな人ですか。","opts":["jujur apa adanya","keras kepala","pemalu","pendiam"],"a":0,"cat":"n2v","type":"Contextual vocabulary","d":"<ruby>素直<rt>すなお</rt></ruby> = jujur, tulus, apa adanya.","tags":["w23"]},{"q":"Kata untuk \"menahan diri (emosi/sakit)\" adalah…","opts":["<ruby>我慢する<rt>がまんする</rt></ruby>","<ruby>反省<rt>はんせい</rt></ruby>する","<ruby>工夫<rt>くふう</rt></ruby>する","<ruby>遠慮<rt>えんりょ</rt></ruby>する"],"a":0,"cat":"n2v","type":"Recall","d":"<ruby>我慢する<rt>がまんする</rt></ruby> = menahan diri. <ruby>遠慮<rt>えんりょ</rt></ruby>する = sungkan/menahan diri secara sopan.","tags":["w20","w46"]},{"q":"Kata untuk \"mengkhianati\" adalah…","opts":["<ruby>裏切る<rt>うらぎる</rt></ruby>","<ruby>断る<rt>ことわる</rt></ruby>","<ruby>疑う<rt>うたがう</rt></ruby>","<ruby>騙す<rt>だます</rt></ruby>"],"a":0,"cat":"n2v","type":"Recall","d":"<ruby>裏切る<rt>うらぎる</rt></ruby> (うらぎる) = mengkhianati.","tags":["w6"]},{"q":"彼の説明はいつも「曖昧」だ。Bacaan yang tepat adalah…","opts":["あいめい","ぞんまい","あいまい","げんまい"],"a":2,"cat":"n2k","type":"Reading","d":"<ruby>曖昧<rt>あいまい</rt></ruby> = あいまい, samar.","tags":["k1"]},{"q":"「寛容」の読み方は…","opts":["かんじょう","がんよう","こうよう","かんよう"],"a":3,"cat":"n2k","type":"Reading","d":"<ruby>寛容<rt>かんよう</rt></ruby> = かんよう, toleran.","tags":["k21"]},{"q":"「詐欺」の読み方は…","opts":["さき","ざぎ","さぎ","しぎ"],"a":2,"cat":"n2k","type":"Reading","d":"<ruby>詐欺<rt>さぎ</rt></ruby> = さぎ, penipuan.","tags":["k15"]},{"q":"「柔軟」の読み方は…","opts":["じゅなん","にゅうなん","しゅうなん","じゅうなん"],"a":3,"cat":"n2k","type":"Reading","d":"<ruby>柔軟<rt>じゅうなん</rt></ruby> = じゅうなん, fleksibel.","tags":["k23"]},{"q":"「迅速」の読み方は…","opts":["じんそく","しんそく","じんぞく","しんぞく"],"a":0,"cat":"n2k","type":"Reading","d":"<ruby>迅速<rt>じんそく</rt></ruby> = じんそく, cepat.","tags":["k17"]},{"q":"「把握」の読み方は…","opts":["はあく","はくあく","はっあく","ばあく"],"a":0,"cat":"n2k","type":"Reading","d":"<ruby>把握<rt>はあく</rt></ruby> = はあく, pemahaman.","tags":["k7"]},{"q":"「犠牲」の読み方は…","opts":["ぎせい","きせい","ぎしょう","きしょう"],"a":0,"cat":"n2k","type":"Reading","d":"<ruby>犠牲<rt>ぎせい</rt></ruby> = ぎせい, pengorbanan.","tags":["k8"]},{"q":"「頻繁」の読み方は…","opts":["ひんぱん","ひんはん","びんぱん","ひんばつ"],"a":0,"cat":"n2k","type":"Reading","d":"<ruby>頻繁<rt>ひんぱん</rt></ruby> = ひんぱん, sering.","tags":["k13"]},{"q":"「処方箋」の読み方は…","opts":["しょほうせん","しょぼうせん","しょほうぜん","しょぼうぜん"],"a":0,"cat":"n2k","type":"Reading","d":"<ruby>処方箋<rt>しょほうせん</rt></ruby> = しょほうせん, resep dokter.","tags":["k44"]},{"q":"「緊張」の意味は…","opts":["santai","tegang, gugup","marah","sedih"],"a":1,"cat":"n2k","type":"Meaning","d":"<ruby>緊張<rt>きんちょう</rt></ruby> = tegang, gugup.","tags":["k12"]},{"q":"会社の方針には従わ____。","answers":["ざるを得ない"],"cat":"prod","type":"fill","d":"Formal, tak ada pilihan → 〜ざるを得ない.","tags":["p1"]},{"q":"結果が分かり____、連絡します。","answers":["次第"],"cat":"prod","type":"fill","d":"Vます + 次第 = segera setelah selesai (formal).","tags":["p39"]},{"q":"会議の____に電話が鳴ってしまった。","answers":["最中"],"cat":"prod","type":"fill","d":"〜最中に = di tengah-tengah sedang ~.","tags":["p38"]},{"q":"「妥協」の読み方は…","answers":["だきょう"],"cat":"prod","type":"fill","d":"<ruby>妥協<rt>だきょう</rt></ruby> = だきょう","tags":["k3"]},{"q":"「貢献」の読み方は…","answers":["こうけん"],"cat":"prod","type":"fill","d":"<ruby>貢献<rt>こうけん</rt></ruby> = こうけん","tags":["k4"]},{"q":"「勧誘」の読み方は…","answers":["かんゆう"],"cat":"prod","type":"fill","d":"<ruby>勧誘<rt>かんゆう</rt></ruby> = かんゆう","tags":["k40"]},{"q":"「余裕」の読み方は…","answers":["よゆう"],"cat":"prod","type":"fill","d":"<ruby>余裕<rt>よゆう</rt></ruby> = よゆう","tags":["k5"]}]
+[
+  {
+    "q": "雨が降りそうだから、傘を持って行く____。",
+    "opts": [
+      "ことにした",
+      "ことになった",
+      "ものだ",
+      "はずだ"
+    ],
+    "a": 0,
+    "cat": "n3",
+    "type": "Grammar selection",
+    "d": "Keputusan sendiri → 〜ことにした. 〜ことになった = keputusan dari luar/peraturan.",
+    "tags": []
+  },
+  {
+    "q": "さっきご飯を食べた____なのに、もうお腹が空いた。",
+    "opts": [
+      "くらい",
+      "ばかり",
+      "ところ",
+      "ほど"
+    ],
+    "a": 1,
+    "cat": "n3",
+    "type": "Grammar selection",
+    "d": "〜たばかり = baru saja melakukan.",
+    "tags": []
+  },
+  {
+    "q": "「彼女は明るい性格だ」— 明るい artinya…",
+    "opts": [
+      "pemalu",
+      "cerah",
+      "periang",
+      "gelap"
+    ],
+    "a": 2,
+    "cat": "n3",
+    "type": "Meaning",
+    "d": "明るい untuk sifat = ceria, periang.",
+    "tags": []
+  },
+  {
+    "q": "疲れた時は無理せず休む____。",
+    "opts": [
+      "わけだ",
+      "はずだ",
+      "ものだ",
+      "ことだ"
+    ],
+    "a": 3,
+    "cat": "n3",
+    "type": "Grammar selection",
+    "d": "〜ことだ = nasihat lembut \"sebaiknya ~\".",
+    "tags": [
+      "p27"
+    ]
+  },
+  {
+    "q": "風邪をひいた____、学校を休んだ。",
+    "opts": [
+      "ので",
+      "のに",
+      "ても",
+      "なら"
+    ],
+    "a": 0,
+    "cat": "n3",
+    "type": "Cloze",
+    "d": "〜ので = sebab yang netral dan sopan.",
+    "tags": []
+  },
+  {
+    "q": "実家に帰る____、故郷の味が懐かしくなる。",
+    "opts": [
+      "まま",
+      "たびに",
+      "あいだ",
+      "ほど"
+    ],
+    "a": 1,
+    "cat": "n3",
+    "type": "Grammar selection",
+    "d": "〜たびに = setiap kali ~.",
+    "tags": [
+      "p42"
+    ]
+  },
+  {
+    "q": "「彼女は派手な服が好きだ」— <ruby>派手<rt>はで</rt></ruby> の読み方は…",
+    "opts": [
+      "ぱで",
+      "ばで",
+      "はで",
+      "はて"
+    ],
+    "a": 2,
+    "cat": "n3",
+    "type": "Reading",
+    "d": "<ruby>派手<rt>はで</rt></ruby> = はで, mencolok.",
+    "tags": [
+      "w25"
+    ]
+  },
+  {
+    "q": "「彼は約束を守る人だ」— 守る の読み方は…",
+    "opts": [
+      "もる",
+      "まもえる",
+      "まもめる",
+      "まもる"
+    ],
+    "a": 3,
+    "cat": "n3",
+    "type": "Reading",
+    "d": "守る = まもる, menepati/menjaga.",
+    "tags": []
+  },
+  {
+    "q": "この荷物は重____、一人では持てない。",
+    "opts": [
+      "すぎて",
+      "がちで",
+      "っぽくて",
+      "づらくて"
+    ],
+    "a": 0,
+    "cat": "n3",
+    "type": "Cloze",
+    "d": "〜すぎる = kelewat ~.",
+    "tags": []
+  },
+  {
+    "q": "「慎重な人」とは、どんな人ですか。",
+    "opts": [
+      "すぐ決める人",
+      "よく考えてから行動する人",
+      "何でも話す人",
+      "すぐ怒る人"
+    ],
+    "a": 1,
+    "cat": "n3",
+    "type": "Contextual vocabulary",
+    "d": "<ruby>慎重<rt>しんちょう</rt></ruby> = bertindak setelah berpikir matang.",
+    "tags": [
+      "w22"
+    ]
+  },
+  {
+    "q": "「職場」の読み方は…",
+    "opts": [
+      "しょっば",
+      "しょくばん",
+      "しょくば",
+      "しょくばあ"
+    ],
+    "a": 2,
+    "cat": "n3",
+    "type": "Reading",
+    "d": "職場 = しょくば, tempat kerja.",
+    "tags": []
+  },
+  {
+    "q": "「思い出す」の意味は…",
+    "opts": [
+      "menyesal",
+      "berharap",
+      "melupakan",
+      "teringat kembali"
+    ],
+    "a": 3,
+    "cat": "n3",
+    "type": "Meaning",
+    "d": "思い出す = teringat kembali, mengingat.",
+    "tags": []
+  },
+  {
+    "q": "Susunan yang benar: 「昨日・友達と・映画を・見に行った」",
+    "opts": [
+      "昨日、友達と映画を見に行った。",
+      "昨日、映画を友達と見に行った。",
+      "友達と昨日、見に行った映画を。",
+      "映画を昨日、友達と見に行った。"
+    ],
+    "a": 0,
+    "cat": "n3",
+    "type": "Sentence ordering",
+    "words": [
+      "昨日、",
+      "友達と",
+      "映画を",
+      "見に行った。"
+    ],
+    "d": "Urutan natural: waktu → partner → objek → tujuan-gerakan.",
+    "tags": []
+  },
+  {
+    "q": "10年も住んでいたんだから、京都に詳しい____。",
+    "opts": [
+      "わけにはいかない",
+      "わけだ",
+      "わけではない",
+      "わけがない"
+    ],
+    "a": 1,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "Kesimpulan logis dari fakta → 〜わけだ.",
+    "tags": [
+      "p46",
+      "p3"
+    ]
+  },
+  {
+    "q": "彼の行動は理解し____。",
+    "opts": [
+      "にくい",
+      "づらい",
+      "がたい",
+      "かねない"
+    ],
+    "a": 2,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "Sulit dipahami secara mental → 〜がたい (信じがたい, 理解しがたい).",
+    "tags": [
+      "p18",
+      "p49"
+    ]
+  },
+  {
+    "q": "彼は怒り____から、注意した方がいい。",
+    "opts": [
+      "気味",
+      "がたい",
+      "がち",
+      "っぽい"
+    ],
+    "a": 3,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "Sifat \"gampang marah\" → 怒りっぽい. 〜がち = kecenderungan kejadian.",
+    "tags": [
+      "p20",
+      "p19"
+    ]
+  },
+  {
+    "q": "この店は値段の____、量が多い。",
+    "opts": [
+      "わりに",
+      "に対して",
+      "にとって",
+      "に比べて"
+    ],
+    "a": 0,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "\"Untuk harganya, porsinya banyak\" → 〜わりに (tak sebanding ekspektasi).",
+    "tags": [
+      "p7",
+      "p8"
+    ]
+  },
+  {
+    "q": "この問題は私____とても重要だ。",
+    "opts": [
+      "に対して",
+      "にとって",
+      "によって",
+      "に比べて"
+    ],
+    "a": 1,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "Sudut pandang \"bagiku\" → 〜にとって.",
+    "tags": [
+      "p10",
+      "p9"
+    ]
+  },
+  {
+    "q": "毎日練習した____、試合に勝てた。",
+    "opts": [
+      "せいか",
+      "せいで",
+      "おかげで",
+      "ため"
+    ],
+    "a": 2,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "Hasil positif → 〜おかげで.",
+    "tags": [
+      "p13",
+      "p14"
+    ]
+  },
+  {
+    "q": "傘を買った____、一度も使っていない。",
+    "opts": [
+      "ものを",
+      "ことに",
+      "ことか",
+      "ものの"
+    ],
+    "a": 3,
+    "cat": "bridge",
+    "type": "Grammar selection",
+    "d": "〜ものの = \"sudah ~ tetapi (hasil tak sesuai)\".",
+    "tags": [
+      "p25"
+    ]
+  },
+  {
+    "q": "彼の日本語は先生も驚く____上手だ。",
+    "opts": [
+      "ほど",
+      "ずつ",
+      "ばかり",
+      "だけ"
+    ],
+    "a": 0,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "Tingkat ekstrem \"sampai guru pun terkejut\" → 〜ほど.",
+    "tags": [
+      "p23",
+      "p24"
+    ]
+  },
+  {
+    "q": "「する」を「〜ざるを得ない」に直すと…",
+    "opts": [
+      "しざるを得ない",
+      "せざるを得ない",
+      "するざるを得ない",
+      "すざるを得ない"
+    ],
+    "a": 1,
+    "cat": "bridge",
+    "type": "Sentence transformation",
+    "d": "Pengecualian penting: する → せざるを得ない.",
+    "tags": [
+      "p1"
+    ]
+  },
+  {
+    "q": "会社の方針には従わ____。",
+    "opts": [
+      "わけではない",
+      "ことだ",
+      "ざるを得ない",
+      "しかない"
+    ],
+    "a": 2,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "Formal, tak ada pilihan → 〜ざるを得ない.",
+    "tags": [
+      "p1"
+    ]
+  },
+  {
+    "q": "全部が悪い____。一部は良かった。",
+    "opts": [
+      "どころか",
+      "ものの",
+      "わけがない",
+      "わけではない"
+    ],
+    "a": 3,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "Sangkal sebagian → 〜わけではない.",
+    "tags": [
+      "p3",
+      "p6"
+    ]
+  },
+  {
+    "q": "締め切りが明日なら、<ruby>徹夜<rt>てつや</rt></ruby>する____。",
+    "opts": [
+      "しかない",
+      "ものだ",
+      "はずだ",
+      "わけがない"
+    ],
+    "a": 0,
+    "cat": "bridge",
+    "type": "Grammar contrast",
+    "d": "\"Cuma bisa begadang\" (kasual) → 〜しかない. Formal: せざるを得ない.",
+    "tags": [
+      "p1"
+    ]
+  },
+  {
+    "q": "Susunan yang benar: 「締め切り・があるので・終わらせ・ざるを得ない」",
+    "opts": [
+      "ざるを得ない締め切りがあるので、終わらせる。",
+      "締め切りがあるので、終わらせざるを得ない。",
+      "終わらせざるを得ないので、締め切りがある。",
+      "締め切りが終わらせるので、あるざるを得ない。"
+    ],
+    "a": 1,
+    "cat": "bridge",
+    "type": "Sentence ordering",
+    "words": [
+      "締め切り",
+      "があるので、",
+      "終わらせ",
+      "ざるを得ない。"
+    ],
+    "d": "Sebab (締め切りがあるので) + kewajiban (終わらせざるを得ない).",
+    "tags": [
+      "p1"
+    ]
+  },
+  {
+    "q": "この仕事は給料が安い____、やりがいがある。",
+    "opts": [
+      "くせに",
+      "だけに",
+      "わりに",
+      "ばかりに"
+    ],
+    "a": 2,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜わりに: kenyataan tak sebanding perkiraan umum.",
+    "tags": [
+      "p7"
+    ]
+  },
+  {
+    "q": "電車が遅れたので、約束の時間に遅れざるを____。",
+    "opts": [
+      "限らない",
+      "過ぎない",
+      "足りない",
+      "得ない"
+    ],
+    "a": 3,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜ざるを得ない = terpaksa harus ~.",
+    "tags": [
+      "p1"
+    ]
+  },
+  {
+    "q": "顔色が悪い。彼は疲れている____。",
+    "opts": [
+      "に違いない",
+      "ばかりか",
+      "わけがない",
+      "どころか"
+    ],
+    "a": 0,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜に違いない: kesimpulan yakin dari bukti.",
+    "tags": [
+      "p2"
+    ]
+  },
+  {
+    "q": "この調査は10年____行われた。",
+    "opts": [
+      "に対して",
+      "にわたって",
+      "にとって",
+      "に反して"
+    ],
+    "a": 1,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜にわたって = jangkauan waktu/wilayah yang luas.",
+    "tags": [
+      "p31"
+    ]
+  },
+  {
+    "q": "彼は頭がいい____、性格もいい。",
+    "opts": [
+      "どころか",
+      "ものの",
+      "ばかりか",
+      "あげく"
+    ],
+    "a": 2,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜ばかりか = bukan hanya ~ bahkan ~.",
+    "tags": [
+      "p4"
+    ]
+  },
+  {
+    "q": "一度引き受けた____、最後までやるべきだ。",
+    "opts": [
+      "ことか",
+      "わけではない",
+      "ばかりか",
+      "からには"
+    ],
+    "a": 3,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜からには = karena sudah ~ (konsekuensinya harus dijalani).",
+    "tags": [
+      "p40"
+    ]
+  },
+  {
+    "q": "この成功はチーム全員の努力____。",
+    "opts": [
+      "にほかならない",
+      "わけがない",
+      "どころか",
+      "にすぎない"
+    ],
+    "a": 0,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜にほかならない = tidak lain adalah ~ (penegasan).",
+    "tags": [
+      "p36"
+    ]
+  },
+  {
+    "q": "注意された____、彼は同じミスをした。",
+    "opts": [
+      "ことに",
+      "にもかかわらず",
+      "おかげで",
+      "ばかりか"
+    ],
+    "a": 1,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜にもかかわらず = padahal sudah ~ (kontras kuat).",
+    "tags": [
+      "p34"
+    ]
+  },
+  {
+    "q": "新しい法案____、議論が続いている。",
+    "opts": [
+      "にとって",
+      "について",
+      "をめぐって",
+      "に対して"
+    ],
+    "a": 2,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜をめぐって = perdebatan seputar isu.",
+    "tags": [
+      "p33"
+    ]
+  },
+  {
+    "q": "結果が分かり____、連絡します。",
+    "opts": [
+      "最中",
+      "うちに",
+      "ことに",
+      "次第"
+    ],
+    "a": 3,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "Vます + 次第 = segera setelah selesai (formal).",
+    "tags": [
+      "p39"
+    ]
+  },
+  {
+    "q": "会議の____に電話が鳴ってしまった。",
+    "opts": [
+      "最中",
+      "以来",
+      "途中",
+      "次第"
+    ],
+    "a": 0,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜最中に = di tengah-tengah sedang ~.",
+    "tags": [
+      "p38"
+    ]
+  },
+  {
+    "q": "この時期は体調を崩し____だ。",
+    "opts": [
+      "がたい",
+      "がち",
+      "っぽい",
+      "気味"
+    ],
+    "a": 1,
+    "cat": "n2g",
+    "type": "Grammar contrast",
+    "d": "Kecenderungan berulang (negatif) → 〜がち.",
+    "tags": [
+      "p19",
+      "p20"
+    ]
+  },
+  {
+    "q": "初めて一人で海外に行った時、どれほど心細かった____。",
+    "opts": [
+      "はずだ",
+      "ものか",
+      "ことか",
+      "わけだ"
+    ],
+    "a": 2,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜ことか = seruan perasaan mendalam.",
+    "tags": [
+      "p5"
+    ]
+  },
+  {
+    "q": "学生のうちに勉強しておく____。",
+    "opts": [
+      "はずだ",
+      "わけだ",
+      "ものか",
+      "べきだ"
+    ],
+    "a": 3,
+    "cat": "n2g",
+    "type": "Grammar selection",
+    "d": "〜べきだ = seharusnya (nasihat tegas).",
+    "tags": [
+      "p37"
+    ]
+  },
+  {
+    "q": "「紛らわしい」artinya adalah…",
+    "opts": [
+      "membingungkan",
+      "memalukan",
+      "melelahkan",
+      "menjengkelkan"
+    ],
+    "a": 0,
+    "cat": "n2v",
+    "type": "Meaning",
+    "d": "<ruby>紛らわしい<rt>まぎらわしい</rt></ruby> (まぎらわしい) = membingungkan, mudah tertukar.",
+    "tags": [
+      "w31"
+    ]
+  },
+  {
+    "q": "「諦める」artinya adalah…",
+    "opts": [
+      "mengulangi",
+      "menyerah",
+      "berusaha",
+      "melanjutkan"
+    ],
+    "a": 1,
+    "cat": "n2v",
+    "type": "Meaning",
+    "d": "<ruby>諦める<rt>あきらめる</rt></ruby> (あきらめる) = menyerah.",
+    "tags": [
+      "w3"
+    ]
+  },
+  {
+    "q": "駅でうっかり財布を____しまった。",
+    "opts": [
+      "捨てて",
+      "拾って",
+      "落として",
+      "隠して"
+    ],
+    "a": 2,
+    "cat": "n2v",
+    "type": "Contextual vocabulary",
+    "d": "落とす = menjatuhkan/kehilangan. うっかり = tanpa sengaja.",
+    "tags": [
+      "w59"
+    ]
+  },
+  {
+    "q": "「我慢する」artinya adalah…",
+    "opts": [
+      "melupakan",
+      "membuang waktu",
+      "berbicara kasar",
+      "menahan diri"
+    ],
+    "a": 3,
+    "cat": "n2v",
+    "type": "Meaning",
+    "d": "<ruby>我慢する<rt>がまんする</rt></ruby> = menahan diri / bersabar.",
+    "tags": [
+      "w20"
+    ]
+  },
+  {
+    "q": "Kata untuk \"mendesak / mempercepat balasan\" adalah…",
+    "opts": [
+      "<ruby>促す<rt>うながす</rt></ruby>",
+      "<ruby>省く<rt>はぶく</rt></ruby>",
+      "<ruby>費やす<rt>ついやす</rt></ruby>",
+      "<ruby>臨む<rt>のぞむ</rt></ruby>"
+    ],
+    "a": 0,
+    "cat": "n2v",
+    "type": "Recall",
+    "d": "<ruby>促す<rt>うながす</rt></ruby> (うながす) = mendesak, mendorong.",
+    "tags": [
+      "w65"
+    ]
+  },
+  {
+    "q": "<ruby>責任<rt>せきにん</rt></ruby>が____仕事だ。",
+    "opts": [
+      "<ruby>応じる<rt>おうじる</rt></ruby>",
+      "<ruby>伴う<rt>ともなう</rt></ruby>",
+      "<ruby>基づく<rt>もとづく</rt></ruby>",
+      "<ruby>及ぶ<rt>およぶ</rt></ruby>"
+    ],
+    "a": 1,
+    "cat": "n2v",
+    "type": "Contextual vocabulary",
+    "d": "<ruby>責任<rt>せきにん</rt></ruby>が<ruby>伴う<rt>ともなう</rt></ruby> = disertai tanggung jawab (kolokasi umum).",
+    "tags": [
+      "w66"
+    ]
+  },
+  {
+    "q": "無駄な手順を____、効率が上がった。",
+    "opts": [
+      "遂げたら",
+      "果たしたら",
+      "省いたら",
+      "含んだら"
+    ],
+    "a": 2,
+    "cat": "n2v",
+    "type": "Cloze",
+    "d": "<ruby>省く<rt>はぶく</rt></ruby> (はぶく) = menghilangkan/melewati bagian tak perlu.",
+    "tags": [
+      "w69"
+    ]
+  },
+  {
+    "q": "罠に____。",
+    "opts": [
+      "挑んだ",
+      "臨んだ",
+      "妨げた",
+      "陥った"
+    ],
+    "a": 3,
+    "cat": "n2v",
+    "type": "Cloze",
+    "d": "<ruby>陥る<rt>おちいる</rt></ruby> (おちいる) = terjerumus.",
+    "tags": [
+      "w85"
+    ]
+  },
+  {
+    "q": "「勘違い」artinya adalah…",
+    "opts": [
+      "salah paham",
+      "kebetulan",
+      "keraguan",
+      "kesepakatan"
+    ],
+    "a": 0,
+    "cat": "n2v",
+    "type": "Meaning",
+    "d": "<ruby>勘違い<rt>かんちがい</rt></ruby> = salah paham, keliru mengira.",
+    "tags": [
+      "w48"
+    ]
+  },
+  {
+    "q": "「素直な人」とは、どんな人ですか。",
+    "opts": [
+      "pendiam",
+      "jujur apa adanya",
+      "keras kepala",
+      "pemalu"
+    ],
+    "a": 1,
+    "cat": "n2v",
+    "type": "Contextual vocabulary",
+    "d": "<ruby>素直<rt>すなお</rt></ruby> = jujur, tulus, apa adanya.",
+    "tags": [
+      "w23"
+    ]
+  },
+  {
+    "q": "Kata untuk \"menahan diri (emosi/sakit)\" adalah…",
+    "opts": [
+      "<ruby>工夫<rt>くふう</rt></ruby>する",
+      "<ruby>遠慮<rt>えんりょ</rt></ruby>する",
+      "<ruby>我慢する<rt>がまんする</rt></ruby>",
+      "<ruby>反省<rt>はんせい</rt></ruby>する"
+    ],
+    "a": 2,
+    "cat": "n2v",
+    "type": "Recall",
+    "d": "<ruby>我慢する<rt>がまんする</rt></ruby> = menahan diri. <ruby>遠慮<rt>えんりょ</rt></ruby>する = sungkan/menahan diri secara sopan.",
+    "tags": [
+      "w20",
+      "w46"
+    ]
+  },
+  {
+    "q": "Kata untuk \"mengkhianati\" adalah…",
+    "opts": [
+      "<ruby>断る<rt>ことわる</rt></ruby>",
+      "<ruby>疑う<rt>うたがう</rt></ruby>",
+      "<ruby>騙す<rt>だます</rt></ruby>",
+      "<ruby>裏切る<rt>うらぎる</rt></ruby>"
+    ],
+    "a": 3,
+    "cat": "n2v",
+    "type": "Recall",
+    "d": "<ruby>裏切る<rt>うらぎる</rt></ruby> (うらぎる) = mengkhianati.",
+    "tags": [
+      "w6"
+    ]
+  },
+  {
+    "q": "彼の説明はいつも「曖昧」だ。Bacaan yang tepat adalah…",
+    "opts": [
+      "あいまい",
+      "げんまい",
+      "あいめい",
+      "ぞんまい"
+    ],
+    "a": 0,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>曖昧<rt>あいまい</rt></ruby> = あいまい, samar.",
+    "tags": [
+      "k1"
+    ]
+  },
+  {
+    "q": "「寛容」の読み方は…",
+    "opts": [
+      "こうよう",
+      "かんよう",
+      "かんじょう",
+      "がんよう"
+    ],
+    "a": 1,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>寛容<rt>かんよう</rt></ruby> = かんよう, toleran.",
+    "tags": [
+      "k21"
+    ]
+  },
+  {
+    "q": "「詐欺」の読み方は…",
+    "opts": [
+      "さき",
+      "ざぎ",
+      "さぎ",
+      "しぎ"
+    ],
+    "a": 2,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>詐欺<rt>さぎ</rt></ruby> = さぎ, penipuan.",
+    "tags": [
+      "k15"
+    ]
+  },
+  {
+    "q": "「柔軟」の読み方は…",
+    "opts": [
+      "じゅなん",
+      "にゅうなん",
+      "しゅうなん",
+      "じゅうなん"
+    ],
+    "a": 3,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>柔軟<rt>じゅうなん</rt></ruby> = じゅうなん, fleksibel.",
+    "tags": [
+      "k23"
+    ]
+  },
+  {
+    "q": "「迅速」の読み方は…",
+    "opts": [
+      "じんそく",
+      "しんそく",
+      "じんぞく",
+      "しんぞく"
+    ],
+    "a": 0,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>迅速<rt>じんそく</rt></ruby> = じんそく, cepat.",
+    "tags": [
+      "k17"
+    ]
+  },
+  {
+    "q": "「把握」の読み方は…",
+    "opts": [
+      "ばあく",
+      "はあく",
+      "はくあく",
+      "はっあく"
+    ],
+    "a": 1,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>把握<rt>はあく</rt></ruby> = はあく, pemahaman.",
+    "tags": [
+      "k7"
+    ]
+  },
+  {
+    "q": "「犠牲」の読み方は…",
+    "opts": [
+      "ぎしょう",
+      "きしょう",
+      "ぎせい",
+      "きせい"
+    ],
+    "a": 2,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>犠牲<rt>ぎせい</rt></ruby> = ぎせい, pengorbanan.",
+    "tags": [
+      "k8"
+    ]
+  },
+  {
+    "q": "「頻繁」の読み方は…",
+    "opts": [
+      "ひんはん",
+      "びんぱん",
+      "ひんばつ",
+      "ひんぱん"
+    ],
+    "a": 3,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>頻繁<rt>ひんぱん</rt></ruby> = ひんぱん, sering.",
+    "tags": [
+      "k13"
+    ]
+  },
+  {
+    "q": "「処方箋」の読み方は…",
+    "opts": [
+      "しょほうせん",
+      "しょぼうせん",
+      "しょほうぜん",
+      "しょぼうぜん"
+    ],
+    "a": 0,
+    "cat": "n2k",
+    "type": "Reading",
+    "d": "<ruby>処方箋<rt>しょほうせん</rt></ruby> = しょほうせん, resep dokter.",
+    "tags": [
+      "k44"
+    ]
+  },
+  {
+    "q": "「緊張」の意味は…",
+    "opts": [
+      "santai",
+      "tegang, gugup",
+      "marah",
+      "sedih"
+    ],
+    "a": 1,
+    "cat": "n2k",
+    "type": "Meaning",
+    "d": "<ruby>緊張<rt>きんちょう</rt></ruby> = tegang, gugup.",
+    "tags": [
+      "k12"
+    ]
+  },
+  {
+    "q": "会社の方針には従わ____。",
+    "answers": [
+      "ざるを得ない"
+    ],
+    "cat": "prod",
+    "type": "fill",
+    "d": "Formal, tak ada pilihan → 〜ざるを得ない.",
+    "tags": [
+      "p1"
+    ]
+  },
+  {
+    "q": "結果が分かり____、連絡します。",
+    "answers": [
+      "次第"
+    ],
+    "cat": "prod",
+    "type": "fill",
+    "d": "Vます + 次第 = segera setelah selesai (formal).",
+    "tags": [
+      "p39"
+    ]
+  },
+  {
+    "q": "会議の____に電話が鳴ってしまった。",
+    "answers": [
+      "最中"
+    ],
+    "cat": "prod",
+    "type": "fill",
+    "d": "〜最中に = di tengah-tengah sedang ~.",
+    "tags": [
+      "p38"
+    ]
+  },
+  {
+    "q": "「妥協」の読み方は…",
+    "answers": [
+      "だきょう"
+    ],
+    "cat": "prod",
+    "type": "fill",
+    "d": "<ruby>妥協<rt>だきょう</rt></ruby> = だきょう",
+    "tags": [
+      "k3"
+    ]
+  },
+  {
+    "q": "「貢献」の読み方は…",
+    "answers": [
+      "こうけん"
+    ],
+    "cat": "prod",
+    "type": "fill",
+    "d": "<ruby>貢献<rt>こうけん</rt></ruby> = こうけん",
+    "tags": [
+      "k4"
+    ]
+  },
+  {
+    "q": "「勧誘」の読み方は…",
+    "answers": [
+      "かんゆう"
+    ],
+    "cat": "prod",
+    "type": "fill",
+    "d": "<ruby>勧誘<rt>かんゆう</rt></ruby> = かんゆう",
+    "tags": [
+      "k40"
+    ]
+  },
+  {
+    "q": "「余裕」の読み方は…",
+    "answers": [
+      "よゆう"
+    ],
+    "cat": "prod",
+    "type": "fill",
+    "d": "<ruby>余裕<rt>よゆう</rt></ruby> = よゆう",
+    "tags": [
+      "k5"
+    ]
+  }
+]

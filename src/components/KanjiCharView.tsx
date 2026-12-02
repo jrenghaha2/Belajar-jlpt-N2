@@ -9,6 +9,24 @@ interface Point {
   y: number;
 }
 
+type StrokeMap = Record<string, string[]>;
+
+let strokeMapCache: StrokeMap | null = null;
+let strokeMapPromise: Promise<StrokeMap> | null = null;
+
+function loadKanjiVGStrokes(): Promise<StrokeMap> {
+  if (strokeMapCache) return Promise.resolve(strokeMapCache);
+  if (!strokeMapPromise) {
+    strokeMapPromise = import('../data/kanjiStrokePaths.json')
+      .then((mod) => {
+        strokeMapCache = (mod.default ?? mod) as StrokeMap;
+        return strokeMapCache;
+      })
+      .catch(() => ({}));
+  }
+  return strokeMapPromise;
+}
+
 export function KanjiCharView() {
   const [search, setSearch] = useState('');
   const [level, setLevel] = useState<'ALL' | JlptLevel>('ALL');
@@ -16,10 +34,24 @@ export function KanjiCharView() {
   const [showGuide, setShowGuide] = useState(true);
   const [animStep, setAnimStep] = useState<number>(-1);
   const [userStrokes, setUserStrokes] = useState<Point[][]>([]);
+  const [strokeMap, setStrokeMap] = useState<StrokeMap | null>(strokeMapCache);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef<boolean>(false);
   const activeStrokeRef = useRef<Point[]>([]);
+
+  // Lazy-load authentic KanjiVG vector stroke paths on mount
+  useEffect(() => {
+    let active = true;
+    if (!strokeMap) {
+      void loadKanjiVGStrokes().then((map) => {
+        if (active) setStrokeMap(map);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [strokeMap]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -38,6 +70,13 @@ export function KanjiCharView() {
   const current: KanjiCharItem =
     KANJI_CHARS.find((k) => k.char === selectedChar) || KANJI_CHARS[0];
 
+  // Validate stroke path count strictly against declared stroke count before enabling animation
+  const validStrokePaths = useMemo(() => {
+    const paths = strokeMap?.[current.char];
+    if (!Array.isArray(paths) || paths.length === 0) return [];
+    return paths.length === current.strokes ? paths : [];
+  }, [strokeMap, current.char, current.strokes]);
+
   // Clear canvas strokes when switching kanji
   useEffect(() => {
     setUserStrokes([]);
@@ -47,13 +86,13 @@ export function KanjiCharView() {
   // Step-by-step stroke order playback
   useEffect(() => {
     if (animStep < 0) return;
-    if (animStep >= current.strokePaths.length) {
+    if (animStep >= validStrokePaths.length) {
       const t = window.setTimeout(() => setAnimStep(-1), 900);
       return () => window.clearTimeout(t);
     }
     const t = window.setTimeout(() => setAnimStep((s) => s + 1), 420);
     return () => window.clearTimeout(t);
-  }, [animStep, current.strokePaths.length]);
+  }, [animStep, validStrokePaths.length]);
 
   // Redraw canvas whenever userStrokes change
   useEffect(() => {
@@ -123,7 +162,7 @@ export function KanjiCharView() {
               Kanji Per Karakter (<span className="jp">漢字単字</span>)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {KANJI_CHARS.length} kanji tunggal N3 &amp; N2 dengan urutan goresan
+              {KANJI_CHARS.length} kanji tunggal N3 &amp; N2 dengan urutan goresan KanjiVG
             </p>
           </div>
           <select
@@ -225,33 +264,48 @@ export function KanjiCharView() {
               </div>
 
               <div className="relative mx-auto aspect-square w-full max-w-[260px] overflow-hidden rounded-xl border border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-950">
-                {/* Crosshair Grid (十字線) + Animated Vector Stroke Guide */}
+                {/* Crosshair Grid (十字線) + KanjiVG Native 109x109 Vector Stroke Guide */}
                 <svg
-                  viewBox="0 0 100 100"
+                  viewBox="0 0 109 109"
                   className="pointer-events-none absolute inset-0 h-full w-full"
                   aria-hidden="true"
                 >
-                  <line x1="50" y1="0" x2="50" y2="100" stroke="#cbd5e1" strokeDasharray="3 3" strokeWidth="0.6" />
-                  <line x1="0" y1="50" x2="100" y2="50" stroke="#cbd5e1" strokeDasharray="3 3" strokeWidth="0.6" />
-                  {showGuide && (
+                  <line x1="54.5" y1="0" x2="54.5" y2="109" stroke="#cbd5e1" strokeDasharray="3 3" strokeWidth="0.65" />
+                  <line x1="0" y1="54.5" x2="109" y2="54.5" stroke="#cbd5e1" strokeDasharray="3 3" strokeWidth="0.65" />
+                  {showGuide && validStrokePaths.length > 0 && (
+                    <g opacity="0.28">
+                      {validStrokePaths.map((d, idx) => (
+                        <path
+                          key={`guide-${idx}`}
+                          d={d}
+                          fill="none"
+                          stroke="#64748b"
+                          strokeWidth="3.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      ))}
+                    </g>
+                  )}
+                  {showGuide && validStrokePaths.length === 0 && (
                     <text
-                      x="50"
-                      y="76"
+                      x="54.5"
+                      y="84"
                       textAnchor="middle"
-                      fontSize="74"
+                      fontSize="82"
                       className="jp fill-slate-300/65 dark:fill-slate-700/70"
                     >
                       {current.char}
                     </text>
                   )}
                   {animStep >= 0 &&
-                    current.strokePaths.slice(0, animStep + 1).map((d, idx) => (
+                    validStrokePaths.slice(0, animStep + 1).map((d, idx) => (
                       <path
-                        key={idx}
+                        key={`anim-${idx}`}
                         d={d}
                         fill="none"
                         stroke={idx === animStep ? '#dc2626' : '#0284c7'}
-                        strokeWidth={idx === animStep ? 3.5 : 2.2}
+                        strokeWidth={idx === animStep ? 4.2 : 2.8}
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       />
@@ -273,14 +327,18 @@ export function KanjiCharView() {
               </div>
 
               <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
-                {current.strokePaths.length > 0 && (
+                {validStrokePaths.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setAnimStep(0)}
                     className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
                   >
                     <Play className="h-3.5 w-3.5" />
-                    <span>Urutan Goresan</span>
+                    <span>
+                      {animStep >= 0
+                        ? `Goresan ${Math.min(animStep + 1, validStrokePaths.length)}/${validStrokePaths.length}`
+                        : 'Urutan Goresan'}
+                    </span>
                   </button>
                 )}
                 <button
@@ -360,6 +418,28 @@ export function KanjiCharView() {
               <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                 Tips: Tulis di kanvas menggunakan mouse atau sentuhan jari, lalu klik{' '}
                 <strong>Urutan Goresan</strong> untuk mengecek arah tarikan dari kiri-atas ke kanan-bawah.
+              </p>
+
+              <p className="mt-3 border-t border-slate-100 pt-2.5 text-[11px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
+                Data urutan goresan bersumber dari{' '}
+                <a
+                  href="https://kanjivg.tagaini.net/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:text-slate-600 dark:hover:text-slate-300"
+                >
+                  KanjiVG
+                </a>{' '}
+                (Copyright Ulrich Apel, lisensi{' '}
+                <a
+                  href="https://creativecommons.org/licenses/by-sa/3.0/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:text-slate-600 dark:hover:text-slate-300"
+                >
+                  CC BY-SA 3.0
+                </a>
+                ).
               </p>
             </div>
           </div>

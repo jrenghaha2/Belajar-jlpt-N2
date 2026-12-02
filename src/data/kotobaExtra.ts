@@ -324,6 +324,7 @@ const EXTRA_KOTOBA_RAW: RawKotoba[] = [
   ['頂点', 'ちょうてん', 'puncak tertinggi', '努力の末に業界の頂点に立った。', 'Setelah berusaha keras, berdiri di puncak industri.', 'medium'],
   ['核心', 'かくしん', 'inti persoalan', '彼の質問は問題の核心を突いていた。', 'Pertanyaannya langsung mengenai inti masalah.', 'hard'],
   ['本質', 'ほんしつ', 'esensi, hakikat sejati', '表面だけでなく本質を見ることが大切だ。', 'Penting melihat hakikat, bukan hanya permukaan.', 'medium'],
+  ['勃つ', 'たつ', 'bangkit tiba-tiba, berdiri tegak (juga dipakai dalam konteks fisiologis/ereksi)', '新しい勢力が勃つ様子が歴史書に記されている。', 'Kemunculan kekuatan baru yang bangkit tiba-tiba tercatat dalam buku sejarah.', 'hard', [['勃発する', 'meletus tiba-tiba'], ['勃興する', 'bangkit berkembang pesat']], '起こる・立つ', 'Literer / khusus'],
 ];
 
 export const KOTOBA_EXTRA: KotobaItem[] = EXTRA_KOTOBA_RAW.map(

@@ -7,6 +7,9 @@ import {
   CheckCircle2,
   Circle,
   Filter,
+  Flame,
+  PauseCircle,
+  PlayCircle,
   RotateCcw,
   Shuffle,
   StickyNote,
@@ -15,13 +18,13 @@ import {
 } from 'lucide-react';
 import type {AppState, Difficulty, JlptLevel, SrsCardState, SrsRating} from '../types';
 import {BUNPOU_LIST, KANJI_VOCAB, KOTOBA_LIST} from '../data';
-import {buildDueQueue, previewIntervals, toDateKey} from '../utils/srs';
+import {buildDueQueue, isLeechCard, previewIntervals, toDateKey} from '../utils/srs';
 import {shuffleArray} from '../utils/shuffle';
 import {speakJapanese} from '../utils/tts';
 import {RubyText} from './ShellComponents';
 
 type DeckSource = 'kanji' | 'kotoba' | 'bunpou' | string; // `custom:<id>`
-type StatusFilterKey = 'unmarked' | 'mastered' | 'hard';
+type StatusFilterKey = 'unmarked' | 'mastered' | 'hard' | 'leech' | 'suspended';
 
 interface UnifiedCard {
   id: string;
@@ -43,6 +46,7 @@ export function SrsFlashcardView({
   onMarkStatus,
   onBulkClearStatus,
   onSetCardNote,
+  onToggleSuspendCard,
   initialDeck = 'kanji',
 }: {
   state: AppState;
@@ -58,6 +62,7 @@ export function SrsFlashcardView({
     target: 'mastered' | 'hard'
   ) => void;
   onSetCardNote?: (id: string, note: string) => void;
+  onToggleSuspendCard?: (id: string, deck: SrsCardState['deck']) => void;
   initialDeck?: DeckSource;
 }) {
   const [deckSource, setDeckSource] = useState<DeckSource>(initialDeck);
@@ -78,6 +83,7 @@ export function SrsFlashcardView({
   const [confirmResetHard, setConfirmResetHard] = useState(false);
 
   const pointerDownRef = useRef<{x: number; y: number} | null>(null);
+  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!confirmResetMastered) return;
@@ -120,12 +126,26 @@ export function SrsFlashcardView({
   }, [state.hardKanji, state.hardKotoba, state.srs]);
 
   const getCardStatus = useCallback(
-    (id: string): StatusFilterKey => {
+    (id: string): 'unmarked' | 'mastered' | 'hard' => {
       if (hardSet.has(id)) return 'hard';
       if (masteredSet.has(id)) return 'mastered';
       return 'unmarked';
     },
     [hardSet, masteredSet]
+  );
+
+  const matchesStatusFilters = useCallback(
+    (id: string, filters: StatusFilterKey[]): boolean => {
+      if (filters.length === 0) return true;
+      const st = getCardStatus(id);
+      const srsCard = state.srs[id];
+      return filters.some((f) => {
+        if (f === 'leech') return isLeechCard(srsCard);
+        if (f === 'suspended') return srsCard?.suspended === true;
+        return st === f;
+      });
+    },
+    [getCardStatus, state.srs]
   );
 
   const sourceCards: UnifiedCard[] = useMemo(() => {
@@ -198,19 +218,24 @@ export function SrsFlashcardView({
     return [];
   }, [deckSource, levelFilter, diffFilter, state.customDecks]);
 
-  // Real-time status counts for the active scope (exact kanji-n4-plus-plus parity)
+  // Real-time status counts for the active scope (including Leech & Suspended)
   const statusCounts = useMemo(() => {
     let unmarked = 0;
     let mastered = 0;
     let hard = 0;
+    let leech = 0;
+    let suspended = 0;
     for (const c of sourceCards) {
       const st = getCardStatus(c.id);
       if (st === 'mastered') mastered += 1;
       else if (st === 'hard') hard += 1;
       else unmarked += 1;
+      const srsCard = state.srs[c.id];
+      if (isLeechCard(srsCard)) leech += 1;
+      if (srsCard?.suspended) suspended += 1;
     }
-    return {all: sourceCards.length, unmarked, mastered, hard};
-  }, [sourceCards, getCardStatus]);
+    return {all: sourceCards.length, unmarked, mastered, hard, leech, suspended};
+  }, [sourceCards, getCardStatus, state.srs]);
 
   // Base filtered cards (multi-select status filter + optional repeatHardOnlyIds)
   const filteredCards = useMemo(() => {
@@ -220,11 +245,10 @@ export function SrsFlashcardView({
       base = base.filter((c) => set.has(c.id));
     } else if (studyMode === 'browse') {
       if (selectedStatuses.length > 0) {
-        const allow = new Set(selectedStatuses);
-        base = base.filter((c) => allow.has(getCardStatus(c.id)));
+        base = base.filter((c) => matchesStatusFilters(c.id, selectedStatuses));
       }
     } else {
-      // SRS due queue mode (still respects multi-select status filter if user picks any!)
+      // SRS due queue mode (automatically excludes suspended cards via buildDueQueue)
       const ids = base.map((c) => c.id);
       const dueRes = buildDueQueue(
         ids,
@@ -236,8 +260,7 @@ export function SrsFlashcardView({
       const map = new Map(base.map((c) => [c.id, c]));
       base = dueRes.queue.map((id) => map.get(id)!).filter(Boolean);
       if (selectedStatuses.length > 0) {
-        const allow = new Set(selectedStatuses);
-        base = base.filter((c) => allow.has(getCardStatus(c.id)));
+        base = base.filter((c) => matchesStatusFilters(c.id, selectedStatuses));
       }
     }
     return base;
@@ -246,7 +269,7 @@ export function SrsFlashcardView({
     repeatHardOnlyIds,
     studyMode,
     selectedStatuses,
-    getCardStatus,
+    matchesStatusFilters,
     state.srs,
     todayKey,
     state.examGoal.newCardsPerDay,
@@ -287,8 +310,7 @@ export function SrsFlashcardView({
     setFlipped(false);
     setSelectedStatuses((prev) => {
       const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
-      // If all 3 are selected, collapse back to "Semua" ([])
-      return next.length === 3 ? [] : next;
+      return next.length === 5 ? [] : next;
     });
     // Switch to browse mode automatically if user picks a specific status filter while in SRS mode
     if (studyMode === 'srs') setStudyMode('browse');
@@ -604,6 +626,24 @@ export function SrsFlashcardView({
                   'border-amber-400 bg-amber-50 text-amber-950 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-100',
                 checkCls: 'bg-amber-500 text-white',
               },
+              {
+                key: 'leech' as const,
+                label: 'Leech',
+                count: statusCounts.leech,
+                icon: Flame,
+                activeCls:
+                  'border-rose-400 bg-rose-50 text-rose-950 dark:border-rose-600 dark:bg-rose-950/60 dark:text-rose-100',
+                checkCls: 'bg-rose-600 text-white',
+              },
+              {
+                key: 'suspended' as const,
+                label: 'Ditunda',
+                count: statusCounts.suspended,
+                icon: PauseCircle,
+                activeCls:
+                  'border-slate-400 bg-slate-100 text-slate-900 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100',
+                checkCls: 'bg-slate-600 text-white',
+              },
             ]
           ).map((f) => {
             const active = selectedStatuses.includes(f.key);
@@ -746,6 +786,18 @@ export function SrsFlashcardView({
                       {currentStatus === 'hard' && (
                         <span className="font-semibold text-amber-600 dark:text-amber-400">
                           · ⚠ Sulit
+                        </span>
+                      )}
+                      {isLeechCard(state.srs[currentCard.id]) && (
+                        <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-bold text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+                          <Flame className="h-3 w-3" />
+                          Leech · Lupa {state.srs[currentCard.id]?.lapses}×
+                        </span>
+                      )}
+                      {state.srs[currentCard.id]?.suspended && (
+                        <span className="inline-flex items-center gap-1 rounded bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                          <PauseCircle className="h-3 w-3" />
+                          Ditunda
                         </span>
                       )}
                     </div>
@@ -975,7 +1027,51 @@ export function SrsFlashcardView({
                   </span>
                 </button>
               )}
+              {onToggleSuspendCard && (
+                <button
+                  type="button"
+                  onClick={() => onToggleSuspendCard(currentCard.id, currentCard.deck)}
+                  className={`flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                    state.srs[currentCard.id]?.suspended
+                      ? 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-200'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {state.srs[currentCard.id]?.suspended ? (
+                    <>
+                      <PlayCircle className="h-3.5 w-3.5" />
+                      <span>Aktifkan Lagi di SRS</span>
+                    </>
+                  ) : (
+                    <>
+                      <PauseCircle className="h-3.5 w-3.5" />
+                      <span>Tunda Sementara</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
+
+            {isLeechCard(state.srs[currentCard.id]) && (
+              <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-900 dark:border-rose-800/60 dark:bg-rose-950/30 dark:text-rose-200">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <Flame className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
+                  <span>Kartu Leech (Lupa {state.srs[currentCard.id]?.lapses}×)</span>
+                </div>
+                <p className="text-[11px] leading-relaxed opacity-90">
+                  Sering salah berulang. Tulis mnemonic unik agar mudah diingat, atau tunda sementara agar antrean SRS tetap ringan.
+                </p>
+                {onSetCardNote && (
+                  <button
+                    type="button"
+                    onClick={() => noteTextareaRef.current?.focus()}
+                    className="w-full rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700"
+                  >
+                    Tulis Mnemonic Sekarang
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Personal Mnemonic Note Editor */}
             {onSetCardNote && (
@@ -983,6 +1079,7 @@ export function SrsFlashcardView({
                 key={`${currentCard.id}_${state.cardNotes[currentCard.id] || ''}`}
                 initialValue={state.cardNotes[currentCard.id] || ''}
                 onSave={(val) => onSetCardNote(currentCard.id, val)}
+                textareaRef={noteTextareaRef}
               />
             )}
 
@@ -1069,9 +1166,11 @@ export function SrsFlashcardView({
 function CardNoteBox({
   initialValue,
   onSave,
+  textareaRef,
 }: {
   initialValue: string;
   onSave: (val: string) => void;
+  textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const [draft, setDraft] = useState(initialValue);
   const [saved, setSaved] = useState(false);
@@ -1092,6 +1191,7 @@ function CardNoteBox({
         {saved && <span className="text-emerald-600 normal-case dark:text-emerald-400">✓ Tersimpan</span>}
       </div>
       <textarea
+        ref={textareaRef}
         rows={2}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}

@@ -67,7 +67,7 @@ if (!self.define) {
     });
   };
 }
-define(['./workbox-a454db71'], (function (workbox) { 'use strict';
+define(['./workbox-818d5662'], (function (workbox) { 'use strict';
 
   self.skipWaiting();
   workbox.clientsClaim();
@@ -78,12 +78,21 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.lei3t1lr6f8"
+    "revision": "0.c94os4e003o"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
     allowlist: [/^\/$/]
   }));
+  workbox.registerRoute(/\/audio\/listening\/.*\.mp3$/i, new workbox.CacheFirst({
+    "cacheName": "n2jago-listening-audio-v1",
+    plugins: [new workbox.CacheableResponsePlugin({
+      statuses: [0, 200, 206]
+    }), new workbox.RangeRequestsPlugin(), new workbox.ExpirationPlugin({
+      maxEntries: 60,
+      maxAgeSeconds: 31536000
+    })]
+  }), 'GET');
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.StaleWhileRevalidate({
     "cacheName": "google-fonts-stylesheets",
     plugins: [new workbox.ExpirationPlugin({

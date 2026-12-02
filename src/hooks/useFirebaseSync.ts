@@ -1,11 +1,10 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
+import type {User} from 'firebase/auth';
 import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth';
-import {auth, googleProvider} from '../firebase';
+  getFirebaseServices,
+  hasCloudSessionHint,
+  setCloudSessionHint,
+} from '../firebase';
 import type {AppState} from '../types';
 import {
   ensureUserProfileDoc,
@@ -27,7 +26,9 @@ export function useFirebaseSync({
   notify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
 }) {
   const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  // Local-only users start immediately ready without downloading Firebase SDK
+  const [authReady, setAuthReady] = useState<boolean>(() => !hasCloudSessionHint());
+  const [sdkActivated, setSdkActivated] = useState<boolean>(() => hasCloudSessionHint());
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -46,21 +47,44 @@ export function useFirebaseSync({
   const lastPushedSigRef = useRef<string>('');
   const suppressNextPushRef = useRef<boolean>(false);
 
-  // Listen to Firebase Auth state
+  // Lazily attach Firebase Auth listener ONLY once cloud SDK is activated
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (!nextUser) {
-        hydratedUidRef.current = null;
-        cloudDocExistsRef.current = false;
-        lastPushedSigRef.current = '';
-        setSyncStatus('idle');
-        setSyncError(null);
+    if (!sdkActivated) return;
+
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+
+    void (async () => {
+      try {
+        const [{auth}, {onAuthStateChanged}] = await Promise.all([
+          getFirebaseServices(),
+          import('firebase/auth'),
+        ]);
+        if (cancelled) return;
+        unsub = onAuthStateChanged(auth, (nextUser) => {
+          setUser(nextUser);
+          setAuthReady(true);
+          setCloudSessionHint(Boolean(nextUser));
+          if (!nextUser) {
+            hydratedUidRef.current = null;
+            cloudDocExistsRef.current = false;
+            lastPushedSigRef.current = '';
+            setSyncStatus('idle');
+            setSyncError(null);
+          }
+        });
+      } catch {
+        if (!cancelled) {
+          setAuthReady(true);
+        }
       }
-    });
-    return () => unsub();
-  }, []);
+    })();
+
+    return () => {
+      cancelled = true;
+      if (unsub) unsub();
+    };
+  }, [sdkActivated]);
 
   // Initial pull/merge + real-time listener once authenticated
   useEffect(() => {
@@ -73,7 +97,6 @@ export function useFirebaseSync({
       setSyncStatus('syncing');
       setSyncError(null);
       try {
-        // Adopt Google displayName if user still has default placeholder name
         const localCurrent = stateRef.current;
         const effectiveProfile =
           localCurrent.profile.displayName === 'Pembelajar N2' && user.displayName
@@ -114,7 +137,7 @@ export function useFirebaseSync({
         setSyncStatus('synced');
 
         // 4. Subscribe for live updates from other devices
-        unsubSnapshot = subscribeCloudProgress(
+        const unsub = await subscribeCloudProgress(
           user.uid,
           (remoteState) => {
             if (cancelled) return;
@@ -134,6 +157,11 @@ export function useFirebaseSync({
             setSyncStatus('error');
           }
         );
+        if (cancelled) {
+          unsub();
+        } else {
+          unsubSnapshot = unsub;
+        }
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi dengan Firebase.';
@@ -186,7 +214,15 @@ export function useFirebaseSync({
   const signInWithGoogle = useCallback(async () => {
     try {
       setSyncError(null);
+      setSdkActivated(true);
+      const [{auth, googleProvider}, {signInWithPopup}] = await Promise.all([
+        getFirebaseServices(),
+        import('firebase/auth'),
+      ]);
       const cred = await signInWithPopup(auth, googleProvider);
+      setCloudSessionHint(true);
+      setUser(cred.user);
+      setAuthReady(true);
       notifyRef.current(
         `Berhasil login sebagai ${cred.user.displayName || cred.user.email || 'Google User'}. Sinkronisasi dimulai...`,
         'success'
@@ -209,7 +245,12 @@ export function useFirebaseSync({
 
   const signOutUser = useCallback(async () => {
     try {
+      const [{auth}, {signOut}] = await Promise.all([
+        getFirebaseServices(),
+        import('firebase/auth'),
+      ]);
       await signOut(auth);
+      setCloudSessionHint(false);
       notifyRef.current('Berhasil keluar. Progres lokal tetap tersimpan di perangkat ini.', 'info');
     } catch {
       notifyRef.current('Gagal keluar dari akun.', 'error');

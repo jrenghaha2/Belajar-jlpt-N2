@@ -1,6 +1,11 @@
 import type {AppState, SrsCardState} from '../types';
 import {addDays, toDateKey} from './srs';
-import {mergeMistakeBanks, sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
+import {sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
+import {
+  createEmptySyncMeta,
+  mergeAppStatesWithLwwAndTombstones,
+  sanitizeSyncMeta,
+} from './syncMerge';
 
 export const STORAGE_KEY = 'n2jago.v2';
 export const LEGACY_V1_KEY = 'n2jago.v1';
@@ -82,6 +87,7 @@ export function createDefaultState(todayKey: string = toDateKey()): AppState {
       bestQuizAccuracy: 0,
       totalSessions: 0,
     },
+    syncMeta: createEmptySyncMeta(),
   };
 }
 
@@ -133,6 +139,10 @@ export function validateAndNormalizeState(raw: unknown, todayKey: string = toDat
             card.lastRating === 'easy'
               ? card.lastRating
               : undefined,
+          ...(card.suspended ? {suspended: true} : {}),
+          ...(typeof card.updatedAt === 'number' && Number.isFinite(card.updatedAt) && card.updatedAt > 0
+            ? {updatedAt: Math.round(card.updatedAt)}
+            : {}),
         };
       }
     }
@@ -232,6 +242,7 @@ export function validateAndNormalizeState(raw: unknown, todayKey: string = toDat
       bestQuizAccuracy: clampNum(rec.bestQuizAccuracy, 0, 0, 100),
       totalSessions: clampNum(rec.totalSessions, 0),
     },
+    syncMeta: sanitizeSyncMeta(obj.syncMeta),
   };
 }
 
@@ -370,110 +381,19 @@ export function saveAppStateVerified(
 }
 
 /**
- * Backup Restore in MERGE (Gabungkan) mode:
- * - Takes max XP, streak, bestStreak, personal records
- * - Unions mastered/hard/learned/completed lists
- * - Merges SRS cards by keeping the card with more recent `lastReviewed` (or higher reps)
- * - Merges daily activity by taking max per day
- * - Merges custom decks by ID (without overwriting distinct decks)
+ * Backup Restore & Cloud Sync MERGE (Gabungkan) mode:
+ * Uses per-field Last-Write-Wins (LWW) timestamps and deletion tombstones so
+ * deleted decks, notes, mistakes, and unmarked statuses converge cleanly across devices.
  */
 export function mergeAppStates(current: AppState, incomingRaw: unknown): AppState {
   const incoming =
-    incomingRaw && typeof incomingRaw === 'object' && (incomingRaw as Record<string, unknown>).version === 2
+    incomingRaw &&
+    typeof incomingRaw === 'object' &&
+    (incomingRaw as Record<string, unknown>).version === 2
       ? validateAndNormalizeState(incomingRaw)
       : incomingRaw && typeof incomingRaw === 'object'
         ? migrateV1ToV2(incomingRaw as Record<string, unknown>)
         : createDefaultState();
 
-  const union = (a: string[], b: string[]) => Array.from(new Set([...a, ...b]));
-
-  const mergedSrs: Record<string, SrsCardState> = {...current.srs};
-  for (const [id, incCard] of Object.entries(incoming.srs)) {
-    const curCard = mergedSrs[id];
-    if (!curCard) {
-      mergedSrs[id] = incCard;
-    } else if (
-      incCard.lastReviewed > curCard.lastReviewed ||
-      (incCard.lastReviewed === curCard.lastReviewed && incCard.reps > curCard.reps)
-    ) {
-      mergedSrs[id] = incCard;
-    }
-  }
-
-  const mergedActivity = {...current.activity};
-  for (const [date, incAct] of Object.entries(incoming.activity)) {
-    const curAct = mergedActivity[date];
-    if (!curAct) {
-      mergedActivity[date] = incAct;
-    } else {
-      mergedActivity[date] = {
-        date,
-        reviews: Math.max(curAct.reviews, incAct.reviews),
-        newCards: Math.max(curAct.newCards, incAct.newCards),
-        xp: Math.max(curAct.xp, incAct.xp),
-        quizzes: Math.max(curAct.quizzes, incAct.quizzes),
-      };
-    }
-  }
-
-  const deckMap = new Map(current.customDecks.map((d) => [d.id, d]));
-  for (const d of incoming.customDecks) {
-    if (!deckMap.has(d.id)) {
-      deckMap.set(d.id, d);
-    } else {
-      const existing = deckMap.get(d.id)!;
-      const cardIds = new Set(existing.cards.map((c) => c.id));
-      const added = d.cards.filter((c) => !cardIds.has(c.id));
-      deckMap.set(d.id, {...existing, cards: [...existing.cards, ...added]});
-    }
-  }
-
-  const mockMap = new Map(current.mockHistory.map((m) => [m.id, m]));
-  for (const m of incoming.mockHistory) mockMap.set(m.id, m);
-
-  const quizSessionMap = new Map(current.quizSessions.map((s) => [s.id, s]));
-  for (const s of incoming.quizSessions) quizSessionMap.set(s.id, s);
-
-  return {
-    ...current,
-    xp: Math.max(current.xp, incoming.xp),
-    streak: Math.max(current.streak, incoming.streak),
-    bestStreak: Math.max(current.bestStreak, incoming.bestStreak, current.streak, incoming.streak),
-    lastStudyDate:
-      incoming.lastStudyDate > current.lastStudyDate
-        ? incoming.lastStudyDate
-        : current.lastStudyDate,
-    srs: mergedSrs,
-    masteredKanji: union(current.masteredKanji, incoming.masteredKanji),
-    hardKanji: union(current.hardKanji, incoming.hardKanji),
-    masteredKotoba: union(current.masteredKotoba, incoming.masteredKotoba),
-    hardKotoba: union(current.hardKotoba, incoming.hardKotoba),
-    learnedBunpou: union(current.learnedBunpou, incoming.learnedBunpou),
-    completedDokkai: union(current.completedDokkai, incoming.completedDokkai),
-    completedListening: union(current.completedListening, incoming.completedListening),
-    activity: mergedActivity,
-    accuracyHistory: [...current.accuracyHistory, ...incoming.accuracyHistory].slice(-300),
-    quizSessions: Array.from(quizSessionMap.values())
-      .sort((a, b) => (a.completedAt > b.completedAt ? -1 : 1))
-      .slice(0, 40),
-    mockHistory: Array.from(mockMap.values())
-      .sort((a, b) => (a.date < b.date ? -1 : 1))
-      .slice(-50),
-    lastDiagnostic:
-      incoming.lastDiagnostic &&
-      (!current.lastDiagnostic || incoming.lastDiagnostic.date > current.lastDiagnostic.date)
-        ? incoming.lastDiagnostic
-        : current.lastDiagnostic,
-    customDecks: Array.from(deckMap.values()),
-    cardNotes: sanitizeCardNotes({...incoming.cardNotes, ...current.cardNotes}),
-    mistakeBank: mergeMistakeBanks(current.mistakeBank, incoming.mistakeBank),
-    profile:
-      current.profile.displayName !== 'Pembelajar N2' ? current.profile : incoming.profile,
-    records: {
-      bestDailyReviews: Math.max(current.records.bestDailyReviews, incoming.records.bestDailyReviews),
-      bestMockScore: Math.max(current.records.bestMockScore, incoming.records.bestMockScore),
-      bestQuizAccuracy: Math.max(current.records.bestQuizAccuracy, incoming.records.bestQuizAccuracy),
-      totalSessions: Math.max(current.records.totalSessions, incoming.records.totalSessions),
-    },
-  };
+  return mergeAppStatesWithLwwAndTombstones(current, incoming);
 }

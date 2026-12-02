@@ -19,7 +19,8 @@ import {
   saveAppStateVerified,
   validateAndNormalizeState,
 } from '../utils/storage';
-import {scheduleSrsCard, toDateKey, updateStreakWithFreeze} from '../utils/srs';
+import {LEECH_THRESHOLD, scheduleSrsCard, toDateKey, updateStreakWithFreeze} from '../utils/srs';
+import {patchSyncMeta, recordTombstone, touchSyncField} from '../utils/syncMerge';
 import {
   MAX_CARD_NOTES,
   MAX_NOTE_LENGTH,
@@ -143,10 +144,16 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
   const rateSrsCard = useCallback(
     (id: string, deck: SrsCardState['deck'], rating: SrsRating) => {
       let freezeNotified = false;
+      let becameLeech = false;
       commit((prev) => {
+        const nowMs = Date.now();
         const todayKey = toDateKey();
-        const isNew = !prev.srs[id];
-        const scheduled = scheduleSrsCard(prev.srs[id], id, deck, rating, todayKey);
+        const prevCard = prev.srs[id];
+        const isNew = !prevCard;
+        const scheduled = scheduleSrsCard(prevCard, id, deck, rating, todayKey, {nowMs});
+        if ((prevCard?.lapses ?? 0) < LEECH_THRESHOLD && scheduled.lapses >= LEECH_THRESHOLD) {
+          becameLeech = true;
+        }
         const xpGain = rating === 'again' ? 2 : rating === 'hard' ? 4 : rating === 'good' ? 6 : 8;
         const {next, freezeUsed} = applyActivityAndStreak(prev, {
           xp: xpGain,
@@ -155,29 +162,38 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
         });
         freezeNotified = freezeUsed;
 
-        // Keep legacy summary sets cleanly synced
+        // Keep legacy summary sets cleanly synced with LWW + tombstones
         let masteredKanji = next.masteredKanji;
         let hardKanji = next.hardKanji;
         let masteredKotoba = next.masteredKotoba;
         let hardKotoba = next.hardKotoba;
         let learnedBunpou = next.learnedBunpou;
+        const touch: string[] = [`srs:${id}`];
+        const tombstone: string[] = [];
 
         if (deck === 'kanji') {
           if (rating === 'good' || rating === 'easy') {
             masteredKanji = Array.from(new Set([...masteredKanji, id]));
             hardKanji = hardKanji.filter((x) => x !== id);
+            touch.push(`mk:${id}`);
+            tombstone.push(`hk:${id}`);
           } else {
             hardKanji = Array.from(new Set([...hardKanji, id]));
+            touch.push(`hk:${id}`);
           }
         } else if (deck === 'kotoba') {
           if (rating === 'good' || rating === 'easy') {
             masteredKotoba = Array.from(new Set([...masteredKotoba, id]));
             hardKotoba = hardKotoba.filter((x) => x !== id);
+            touch.push(`mw:${id}`);
+            tombstone.push(`hw:${id}`);
           } else {
             hardKotoba = Array.from(new Set([...hardKotoba, id]));
+            touch.push(`hw:${id}`);
           }
         } else if (deck === 'bunpou' && (rating === 'good' || rating === 'easy')) {
           learnedBunpou = Array.from(new Set([...learnedBunpou, id]));
+          touch.push(`bp:${id}`);
         }
 
         return {
@@ -188,11 +204,63 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
           masteredKotoba,
           hardKotoba,
           learnedBunpou,
+          syncMeta: patchSyncMeta(next.syncMeta, {touch, tombstone}, nowMs),
         };
       });
       if (freezeNotified) {
-        notifyRef.current('Streak Freeze mingguan otomatis dipakai untuk menyelamatkan streak kamu!', 'info');
+        notifyRef.current(
+          'Streak Freeze mingguan otomatis dipakai untuk menyelamatkan streak kamu!',
+          'info'
+        );
       }
+      if (becameLeech) {
+        notifyRef.current(
+          'Kartu ini ditandai Leech (sering lupa ≥4×). Tambahkan catatan mnemonic atau tunda sementara agar fokus terjaga.',
+          'info'
+        );
+      }
+    },
+    [commit]
+  );
+
+  const toggleSuspendSrsCard = useCallback(
+    (id: string, deck: SrsCardState['deck']) => {
+      let nextSuspended = false;
+      commit((prev) => {
+        const nowMs = Date.now();
+        const todayKey = toDateKey();
+        const cur = prev.srs[id] ?? {
+          id,
+          deck,
+          reps: 0,
+          interval: 1,
+          ease: 2.5,
+          lapses: 0,
+          due: todayKey,
+          lastReviewed: todayKey,
+        };
+        nextSuspended = !cur.suspended;
+        const updated: SrsCardState = {
+          ...cur,
+          updatedAt: nowMs,
+        };
+        if (nextSuspended) {
+          updated.suspended = true;
+        } else {
+          delete updated.suspended;
+        }
+        return {
+          ...prev,
+          srs: {...prev.srs, [id]: updated},
+          syncMeta: touchSyncField(prev.syncMeta, `srs:${id}`, nowMs),
+        };
+      });
+      notifyRef.current(
+        nextSuspended
+          ? 'Kartu ditunda sementara (tidak muncul di antrean harian sampai diaktifkan lagi).'
+          : 'Kartu diaktifkan kembali ke antrean SRS.',
+        'info'
+      );
     },
     [commit]
   );
@@ -311,6 +379,7 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
   const toggleLearnedBunpou = useCallback(
     (id: string) => {
       commit((prev) => {
+        const nowMs = Date.now();
         const exists = prev.learnedBunpou.includes(id);
         const learnedBunpou = exists
           ? prev.learnedBunpou.filter((x) => x !== id)
@@ -318,7 +387,13 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
         const {next} = exists
           ? {next: prev}
           : applyActivityAndStreak(prev, {xp: 8, reviews: 1});
-        return {...next, learnedBunpou};
+        return {
+          ...next,
+          learnedBunpou,
+          syncMeta: exists
+            ? recordTombstone(next.syncMeta, `bp:${id}`, nowMs)
+            : touchSyncField(next.syncMeta, `bp:${id}`, nowMs),
+        };
       });
     },
     [commit]
@@ -327,7 +402,11 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
   const updateExamGoal = useCallback(
     (patch: Partial<ExamGoal>) => {
       commit(
-        (prev) => ({...prev, examGoal: {...prev.examGoal, ...patch}}),
+        (prev) => ({
+          ...prev,
+          examGoal: {...prev.examGoal, ...patch},
+          syncMeta: touchSyncField(prev.syncMeta, 'examGoal'),
+        }),
         'Target ujian & kuota harian diperbarui.'
       );
     },
@@ -336,14 +415,22 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
 
   const updateReminder = useCallback(
     (patch: Partial<ReminderSettings>) => {
-      commit((prev) => ({...prev, reminder: {...prev.reminder, ...patch}}));
+      commit((prev) => ({
+        ...prev,
+        reminder: {...prev.reminder, ...patch},
+        syncMeta: touchSyncField(prev.syncMeta, 'reminder'),
+      }));
     },
     [commit]
   );
 
   const updateFurigana = useCallback(
     (patch: Partial<AppState['furigana']>) => {
-      commit((prev) => ({...prev, furigana: {...prev.furigana, ...patch}}));
+      commit((prev) => ({
+        ...prev,
+        furigana: {...prev.furigana, ...patch},
+        syncMeta: touchSyncField(prev.syncMeta, 'furigana'),
+      }));
     },
     [commit]
   );
@@ -351,12 +438,17 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
   const upsertCustomDeck = useCallback(
     (deck: CustomDeck) => {
       commit((prev) => {
+        const nowMs = Date.now();
         const idx = prev.customDecks.findIndex((d) => d.id === deck.id);
         const customDecks =
           idx >= 0
             ? prev.customDecks.map((d) => (d.id === deck.id ? deck : d))
             : [...prev.customDecks, deck];
-        return {...prev, customDecks};
+        return {
+          ...prev,
+          customDecks,
+          syncMeta: touchSyncField(prev.syncMeta, `deck:${deck.id}`, nowMs),
+        };
       });
     },
     [commit]
@@ -368,6 +460,7 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
         (prev) => ({
           ...prev,
           customDecks: prev.customDecks.filter((d) => d.id !== deckId),
+          syncMeta: recordTombstone(prev.syncMeta, `deck:${deckId}`),
         }),
         'Deck berhasil dihapus.'
       );
@@ -395,6 +488,7 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
       status: 'mastered' | 'hard' | 'unmarked'
     ) => {
       commit((prev) => {
+        const nowMs = Date.now();
         const todayKey = toDateKey();
         let next = prev;
         if (status !== 'unmarked') {
@@ -406,12 +500,17 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
         }
 
         const nextSrs = {...next.srs};
+        const touch: string[] = [];
+        const tombstone: string[] = [];
         if (status === 'mastered') {
-          nextSrs[id] = scheduleSrsCard(nextSrs[id], id, deck, 'good', todayKey);
+          nextSrs[id] = scheduleSrsCard(nextSrs[id], id, deck, 'good', todayKey, {nowMs});
+          touch.push(`srs:${id}`);
         } else if (status === 'hard') {
-          nextSrs[id] = scheduleSrsCard(nextSrs[id], id, deck, 'hard', todayKey);
+          nextSrs[id] = scheduleSrsCard(nextSrs[id], id, deck, 'hard', todayKey, {nowMs});
+          touch.push(`srs:${id}`);
         } else {
           delete nextSrs[id];
+          tombstone.push(`srs:${id}`);
         }
 
         let masteredKanji = next.masteredKanji;
@@ -423,16 +522,39 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
         if (deck === 'kanji') {
           masteredKanji = masteredKanji.filter((x) => x !== id);
           hardKanji = hardKanji.filter((x) => x !== id);
-          if (status === 'mastered') masteredKanji = [...masteredKanji, id];
-          if (status === 'hard') hardKanji = [...hardKanji, id];
+          if (status === 'mastered') {
+            masteredKanji = [...masteredKanji, id];
+            touch.push(`mk:${id}`);
+            tombstone.push(`hk:${id}`);
+          } else if (status === 'hard') {
+            hardKanji = [...hardKanji, id];
+            touch.push(`hk:${id}`);
+            tombstone.push(`mk:${id}`);
+          } else {
+            tombstone.push(`mk:${id}`, `hk:${id}`);
+          }
         } else if (deck === 'kotoba') {
           masteredKotoba = masteredKotoba.filter((x) => x !== id);
           hardKotoba = hardKotoba.filter((x) => x !== id);
-          if (status === 'mastered') masteredKotoba = [...masteredKotoba, id];
-          if (status === 'hard') hardKotoba = [...hardKotoba, id];
+          if (status === 'mastered') {
+            masteredKotoba = [...masteredKotoba, id];
+            touch.push(`mw:${id}`);
+            tombstone.push(`hw:${id}`);
+          } else if (status === 'hard') {
+            hardKotoba = [...hardKotoba, id];
+            touch.push(`hw:${id}`);
+            tombstone.push(`mw:${id}`);
+          } else {
+            tombstone.push(`mw:${id}`, `hw:${id}`);
+          }
         } else if (deck === 'bunpou') {
           learnedBunpou = learnedBunpou.filter((x) => x !== id);
-          if (status === 'mastered') learnedBunpou = [...learnedBunpou, id];
+          if (status === 'mastered') {
+            learnedBunpou = [...learnedBunpou, id];
+            touch.push(`bp:${id}`);
+          } else {
+            tombstone.push(`bp:${id}`);
+          }
         }
 
         return {
@@ -443,6 +565,7 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
           masteredKotoba,
           hardKotoba,
           learnedBunpou,
+          syncMeta: patchSyncMeta(next.syncMeta, {touch, tombstone}, nowMs),
         };
       });
     },
@@ -455,15 +578,30 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
       const idSet = new Set(ids);
       commit(
         (prev) => {
+          const nowMs = Date.now();
           const nextSrs = {...prev.srs};
+          const tombstone: string[] = [];
           for (const id of idSet) {
             const card = nextSrs[id];
-            if (!card) continue;
-            if (target === 'mastered' && (card.lastRating === 'good' || card.lastRating === 'easy')) {
-              delete nextSrs[id];
-            } else if (target === 'hard' && (card.lastRating === 'hard' || card.lastRating === 'again')) {
-              delete nextSrs[id];
+            if (card) {
+              if (
+                target === 'mastered' &&
+                (card.lastRating === 'good' || card.lastRating === 'easy')
+              ) {
+                delete nextSrs[id];
+                tombstone.push(`srs:${id}`);
+              } else if (
+                target === 'hard' &&
+                (card.lastRating === 'hard' || card.lastRating === 'again')
+              ) {
+                delete nextSrs[id];
+                tombstone.push(`srs:${id}`);
+              }
             }
+            if (deck === 'kanji') tombstone.push(`${target === 'mastered' ? 'mk' : 'hk'}:${id}`);
+            else if (deck === 'kotoba')
+              tombstone.push(`${target === 'mastered' ? 'mw' : 'hw'}:${id}`);
+            else if (deck === 'bunpou' && target === 'mastered') tombstone.push(`bp:${id}`);
           }
           return {
             ...prev,
@@ -488,9 +626,12 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
               deck === 'bunpou' && target === 'mastered'
                 ? prev.learnedBunpou.filter((x) => !idSet.has(x))
                 : prev.learnedBunpou,
+            syncMeta: patchSyncMeta(prev.syncMeta, {tombstone}, nowMs),
           };
         },
-        target === 'mastered' ? 'Daftar hafal di cakupan ini direset.' : 'Daftar sulit di cakupan ini dihapus.'
+        target === 'mastered'
+          ? 'Daftar hafal di cakupan ini direset.'
+          : 'Daftar sulit di cakupan ini dihapus.'
       );
     },
     [commit]
@@ -542,8 +683,11 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
           profile: {
             ...prev.profile,
             ...patch,
-            displayName: (patch.displayName ?? prev.profile.displayName).trim().slice(0, 40) || 'Pembelajar N2',
+            displayName:
+              (patch.displayName ?? prev.profile.displayName).trim().slice(0, 40) ||
+              'Pembelajar N2',
           },
+          syncMeta: touchSyncField(prev.syncMeta, 'profile'),
         }),
         'Profil pembelajar diperbarui.'
       );
@@ -556,16 +700,26 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
       const cleaned = note.trim().slice(0, MAX_NOTE_LENGTH);
       commit(
         (prev) => {
+          const nowMs = Date.now();
           const nextNotes = {...prev.cardNotes};
           if (!cleaned) {
             delete nextNotes[cardId];
+            return {
+              ...prev,
+              cardNotes: nextNotes,
+              syncMeta: recordTombstone(prev.syncMeta, `note:${cardId}`, nowMs),
+            };
           } else {
             if (!(cardId in nextNotes) && Object.keys(nextNotes).length >= MAX_CARD_NOTES) {
               return prev;
             }
             nextNotes[cardId] = cleaned;
+            return {
+              ...prev,
+              cardNotes: nextNotes,
+              syncMeta: touchSyncField(prev.syncMeta, `note:${cardId}`, nowMs),
+            };
           }
-          return {...prev, cardNotes: nextNotes};
         },
         cleaned ? 'Catatan pribadi tersimpan.' : 'Catatan pribadi dihapus.'
       );
@@ -579,6 +733,9 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
       commit((prev) => ({
         ...prev,
         mistakeBank: recordMistakes(prev.mistakeBank, inputs),
+        syncMeta: patchSyncMeta(prev.syncMeta, {
+          touch: inputs.map((i) => `mistake:${i.id}`),
+        }),
       }));
     },
     [commit]
@@ -589,13 +746,21 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
       commit((prev) => ({
         ...prev,
         mistakeBank: resolveMistake(prev.mistakeBank, id),
+        syncMeta: recordTombstone(prev.syncMeta, `mistake:${id}`),
       }));
     },
     [commit]
   );
 
   const clearMistakes = useCallback(() => {
-    commit((prev) => ({...prev, mistakeBank: []}), 'Bank kesalahan berhasil dikosongkan.');
+    commit(
+      (prev) => ({
+        ...prev,
+        mistakeBank: [],
+        syncMeta: recordTombstone(prev.syncMeta, 'mistakes:all'),
+      }),
+      'Bank kesalahan berhasil dikosongkan.'
+    );
   }, [commit]);
 
   const applySyncedState = useCallback((next: AppState) => {
@@ -612,6 +777,7 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
     state,
     applySyncedState,
     rateSrsCard,
+    toggleSuspendSrsCard,
     markCardStatus,
     bulkClearStatus,
     enqueueWrongToSrs,

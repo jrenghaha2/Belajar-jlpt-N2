@@ -3,7 +3,7 @@ import {CheckCircle2, Eye, Headphones, Lock, Play, Square} from 'lucide-react';
 import {LISTENING_QUESTIONS} from '../data';
 import type {AppState, ListeningType} from '../types';
 import {shuffleOptions} from '../utils/shuffle';
-import {speakDialogue, stopSpeaking} from '../utils/tts';
+import {playListeningAudio, speakDialogue, stopSpeaking} from '../utils/tts';
 import {RubyText} from './ShellComponents';
 
 const TYPES: {id: 'ALL' | ListeningType; label: string}[] = [
@@ -13,6 +13,13 @@ const TYPES: {id: 'ALL' | ListeningType; label: string}[] = [
   {id: 'gaiyou', label: '概要理解 (Main Idea)'},
   {id: 'sokuji', label: '即時応答 (Quick Response)'},
 ];
+
+function formatAudioTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 export function ListeningView({
   state,
@@ -27,6 +34,9 @@ export function ListeningView({
   const [examMode, setExamMode] = useState(true); // limits replay to 2x like exam practice
   const [playCount, setPlayCount] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [audioProgress, setAudioProgress] = useState(0);
+  const [audioClock, setAudioClock] = useState({current: 0, duration: 0});
+  const [usingFallbackTts, setUsingFallbackTts] = useState(false);
   const [activeLine, setActiveLine] = useState<number>(-1);
   const [picked, setPicked] = useState<number | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
@@ -60,6 +70,9 @@ export function ListeningView({
     cancelRef.current?.();
     stopSpeaking();
     setPlaying(false);
+    setAudioProgress(0);
+    setAudioClock({current: 0, duration: 0});
+    setUsingFallbackTts(false);
     setActiveLine(-1);
     setPicked(null);
     setPlayCount(0);
@@ -76,15 +89,44 @@ export function ListeningView({
     if (examMode && picked === null && playCount >= maxReplays) return;
 
     setPlaying(true);
+    setAudioProgress(0);
     setPlayCount((c) => c + 1);
-    cancelRef.current = speakDialogue(item.lines, {
-      rate,
-      onLineStart: (lineIdx) => setActiveLine(lineIdx),
-      onComplete: () => {
-        setPlaying(false);
-        setActiveLine(-1);
-      },
-    });
+
+    const startTtsFallback = () => {
+      setUsingFallbackTts(true);
+      cancelRef.current = speakDialogue(item.lines, {
+        rate,
+        onLineStart: (lineIdx) => {
+          setActiveLine(lineIdx);
+          setAudioProgress((lineIdx + 1) / Math.max(1, item.lines.length));
+        },
+        onComplete: () => {
+          setPlaying(false);
+          setActiveLine(-1);
+          setAudioProgress(1);
+        },
+      });
+    };
+
+    if (item.audioUrl) {
+      setUsingFallbackTts(false);
+      cancelRef.current = playListeningAudio(item.audioUrl, {
+        rate,
+        onProgress: (pct, current, duration) => {
+          setAudioProgress(pct);
+          setAudioClock({current, duration});
+        },
+        onComplete: () => {
+          setPlaying(false);
+          setActiveLine(-1);
+        },
+        onError: () => {
+          startTtsFallback();
+        },
+      });
+    } else {
+      startTtsFallback();
+    }
   };
 
   const handleAnswer = (optIdx: number) => {
@@ -175,48 +217,70 @@ export function ListeningView({
         </p>
 
         {/* Audio Player Bar */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              disabled={!playing && !canPlayAgain}
-              onClick={handlePlay}
-              className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {playing ? (
-                <>
-                  <Square className="h-4 w-4" />
-                  <span>Stop Audio</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4" />
-                  <span>{playCount > 0 ? 'Putar Ulang Audio' : 'Putar Dialog Multi-Suara'}</span>
-                </>
-              )}
-            </button>
-            <div className="text-xs text-slate-600 dark:text-slate-400">
-              <div className="font-semibold text-slate-800 dark:text-slate-200">
-                {playing
-                  ? `Memutar baris ${activeLine + 1} / ${item.lines.length} (${item.lines[activeLine]?.label || ''})`
-                  : !canPlayAgain
-                    ? 'Batas putar ulang ujian tercapai — pilih jawaban di bawah'
-                    : `Kecepatan ${rate}x · ${item.lines.length} baris dialog`}
+        <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={!playing && !canPlayAgain}
+                onClick={handlePlay}
+                className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {playing ? (
+                  <>
+                    <Square className="h-4 w-4" />
+                    <span>Stop Audio</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4" />
+                    <span>{playCount > 0 ? 'Putar Ulang Audio' : 'Putar Audio Dialog'}</span>
+                  </>
+                )}
+              </button>
+              <div className="text-xs text-slate-600 dark:text-slate-400">
+                <div className="font-semibold text-slate-800 dark:text-slate-200">
+                  {playing
+                    ? usingFallbackTts
+                      ? `Memutar baris ${activeLine + 1} / ${item.lines.length} (${item.lines[activeLine]?.label || ''})`
+                      : `Sedang diputar · ${formatAudioTime(audioClock.current)}${audioClock.duration > 0 ? ` / ${formatAudioTime(audioClock.duration)}` : ''}`
+                    : !canPlayAgain
+                      ? 'Batas putar ulang ujian tercapai — pilih jawaban di bawah'
+                      : `Kecepatan ${rate}x · ${item.lines.length} baris dialog`}
+                </div>
+                <div className="text-[11px]">
+                  {usingFallbackTts
+                    ? 'Fallback TTS perangkat (offline tanpa cache audio)'
+                    : 'Audio MP3 dua suara (pria & wanita) · otomatis tersimpan offline'}
+                </div>
               </div>
-              <div className="text-[11px]">Suara pria &amp; wanita dibedakan otomatis (TTS Jepang)</div>
             </div>
+
+            {picked === null && !showTranscript && (
+              <button
+                type="button"
+                onClick={() => setShowTranscript(true)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Intip Transkrip</span>
+              </button>
+            )}
           </div>
 
-          {picked === null && !showTranscript && (
-            <button
-              type="button"
-              onClick={() => setShowTranscript(true)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              <span>Intip Transkrip</span>
-            </button>
-          )}
+          <div
+            className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+            role="progressbar"
+            aria-label="Progres audio dialog"
+            aria-valuenow={Math.round(audioProgress * 100)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className="h-full rounded-full bg-sky-600 transition-all duration-150"
+              style={{width: `${Math.round(audioProgress * 100)}%`}}
+            />
+          </div>
         </div>
 
         {/* Question & Shuffled Options */}

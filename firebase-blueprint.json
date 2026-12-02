@@ -166,6 +166,10 @@
           "type": "object",
           "description": "Personal study milestones and best records."
         },
+        "syncMeta": {
+          "type": "object",
+          "description": "Per-field last-write-wins timestamps and bounded deletion tombstones (capped at 1000 entries each)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -46,20 +46,20 @@ export const EXTRA_KONTRAS_GROUPS: GrammarKontrasGroup[] = [
     quiz: [
       {
         q: '申し訳ございませんが、規定により返品はお受けし____。',
-        opts: ['かねます', 'がたいです', 'づらいです', 'かねないです'],
-        a: 0,
+        opts: ['がたいです', 'づらいです', 'かねないです', 'かねます'],
+        a: 3,
         d: 'Penolakan bisnis sangat sopan kepada pelanggan → 〜かねます.',
       },
       {
         q: '長年信じていた友人に騙されるとは、本当に信じ____出来事だ。',
-        opts: ['かねる', 'がたい', 'にくい', 'かねない'],
-        a: 1,
+        opts: ['がたい', 'にくい', 'かねない', 'かねる'],
+        a: 0,
         d: 'Pasangan tetap untuk hal yang sangat sulit diterima batin → 信じがたい.',
       },
       {
         q: 'この靴は少し小さくて歩き____。',
-        opts: ['かねる', 'がたい', 'づらい', 'かねない'],
-        a: 2,
+        opts: ['がたい', 'づらい', 'かねない', 'かねる'],
+        a: 1,
         d: 'Ketidaknyamanan fisik saat memakai sepatu → 歩きづらい.',
       },
     ],
@@ -77,14 +77,14 @@ export const EXTRA_KONTRAS_GROUPS: GrammarKontrasGroup[] = [
     quiz: [
       {
         q: '参加者の人数____、会議室の広さを変更します。',
-        opts: ['に応じて', 'に沿って', 'に基づいて', 'をめぐって'],
-        a: 0,
+        opts: ['に基づいて', 'をめぐって', 'に応じて', 'に沿って'],
+        a: 2,
         d: 'Menyesuaikan secara dinamis mengikuti variasi jumlah peserta → 〜に応じて.',
       },
       {
         q: '会社の新方針____、業務マニュアルを改定した。',
-        opts: ['次第で', 'に沿って', 'に限って', 'に反して'],
-        a: 1,
+        opts: ['に限って', 'に反して', '次第で', 'に沿って'],
+        a: 3,
         d: 'Mengikuti arah/pedoman kebijakan → 〜に沿って.',
       },
       {
@@ -107,20 +107,20 @@ export const EXTRA_KONTRAS_GROUPS: GrammarKontrasGroup[] = [
     quiz: [
       {
         q: '風邪が治る____、かえって熱が上がってしまった。',
-        opts: ['ばかりか', 'のみならず', 'どころか', 'に加えて'],
-        a: 2,
+        opts: ['のみならず', 'どころか', 'に加えて', 'ばかりか'],
+        a: 1,
         d: 'Kontras berlawanan (jangankan sembuh, malah demam naik) → 〜どころか.',
       },
       {
         q: '今回の災害は地元____、全国経済にも大きな影響を与えた。',
-        opts: ['どころか', 'のみならず', 'どころではなく', 'にしては'],
-        a: 1,
+        opts: ['にしては', 'どころか', 'のみならず', 'どころではなく'],
+        a: 2,
         d: 'Perluasan searah gaya berita formal → 〜のみならず.',
       },
       {
         q: '彼は漢字が読める____、難しい論文まで書ける。',
-        opts: ['どころか', 'ばかりか', 'どころではない', 'くせに'],
-        a: 1,
+        opts: ['どころではない', 'くせに', 'どころか', 'ばかりか'],
+        a: 3,
         d: 'Menambahkan kemampuan yang lebih tinggi secara searah → 〜ばかりか.',
       },
     ],
@@ -138,14 +138,14 @@ export const EXTRA_KONTRAS_GROUPS: GrammarKontrasGroup[] = [
     quiz: [
       {
         q: '長年の研究の____、画期的なバッテリーが開発された。',
-        opts: ['あげく', '末に', 'きり', 'っぱなし'],
-        a: 1,
+        opts: ['末に', 'きり', 'っぱなし', 'あげく'],
+        a: 0,
         d: 'Hasil akhir yang POSITIF setelah usaha bertahun-tahun → 〜末に (あげく hanya untuk hasil buruk).',
       },
       {
         q: '2時間も並んだ____、目の前で売り切れてしまった。',
-        opts: ['あげく', '甲斐があって', 'っぱなし', 'きり'],
-        a: 0,
+        opts: ['きり', 'あげく', '甲斐があって', 'っぱなし'],
+        a: 1,
         d: 'Hasil yang sangat mengecewakan setelah lama menunggu → 〜あげく.',
       },
       {
@@ -168,14 +168,14 @@ export const EXTRA_KONTRAS_GROUPS: GrammarKontrasGroup[] = [
     quiz: [
       {
         q: '強い雨が降っている____、大勢のファンが会場に集まった。',
-        opts: ['にもかかわらず', 'にかかわらず', 'を問わず', 'を抜きにして'],
-        a: 0,
+        opts: ['にかかわらず', 'を問わず', 'を抜きにして', 'にもかかわらず'],
+        a: 3,
         d: 'Fakta spesifik sedang terjadi (hujan deras) tapi hasil bertentangan → 〜にもかかわらず.',
       },
       {
         q: 'この大会は経験の有無____、誰でも応募できます。',
-        opts: ['にもかかわらず', 'にかかわらず', 'に反して', 'をもとに'],
-        a: 1,
+        opts: ['にかかわらず', 'に反して', 'をもとに', 'にもかかわらず'],
+        a: 0,
         d: 'Pasangan kontras 有無 (ada/tidak pengalaman), hasil tetap berlaku → 〜にかかわらず.',
       },
       {
@@ -200,20 +200,20 @@ export const EXTRA_KONTRAS_GROUPS: GrammarKontrasGroup[] = [
     quiz: [
       {
         q: 'このアニメは小さな子供____に作られたものだ。',
-        opts: ['向け', '向き', 'だらけ', 'ずくめ'],
-        a: 0,
+        opts: ['だらけ', 'ずくめ', '向け', '向き'],
+        a: 2,
         d: 'Sengaja diproduksi dengan target sasaran anak kecil → 子供向け.',
       },
       {
         q: '雨の中でサッカーをして、ユニフォームが泥____になった。',
-        opts: ['ずくめ', 'まみれ', '向け', '気味'],
-        a: 1,
+        opts: ['向け', '気味', 'ずくめ', 'まみれ'],
+        a: 3,
         d: 'Zat lumpur (泥) yang menempel menutupi seragam → 泥まみれ.',
       },
       {
         q: '昇進も結婚も決まって、今年は本当にいいこと____だ。',
-        opts: ['だらけ', 'まみれ', 'ずくめ', 'がち'],
-        a: 2,
+        opts: ['ずくめ', 'がち', 'だらけ', 'まみれ'],
+        a: 0,
         d: 'Serba hal baik berturut-turut → いいことずくめ.',
       },
     ],
@@ -230,20 +230,20 @@ export const EXTRA_KONTRAS_GROUPS: GrammarKontrasGroup[] = [
     quiz: [
       {
         q: '有名なシェフが作った____、どの料理も絶品だった。',
-        opts: ['だけあって', 'ばかりに', 'くせに', 'わりに'],
-        a: 0,
+        opts: ['わりに', 'だけあって', 'ばかりに', 'くせに'],
+        a: 1,
         d: 'Pujian yang pantas dengan reputasi koki terkenal → 〜だけあって.',
       },
       {
         q: 'うっかり鍵を忘れた____、家の前で2時間も待つ羽目になった。',
-        opts: ['だけあって', 'ばかりに', 'おかげで', '甲斐があって'],
-        a: 1,
+        opts: ['甲斐があって', 'だけあって', 'ばかりに', 'おかげで'],
+        a: 2,
         d: 'Hanya gara-gara satu keteledoran berakibat buruk → 〜ばかりに.',
       },
       {
         q: 'ずっと楽しみにしていた旅行____、中止になって本当に悲しい。',
-        opts: ['だけあって', 'だけに', 'ばかりに', 'にしては'],
-        a: 1,
+        opts: ['ばかりに', 'にしては', 'だけあって', 'だけに'],
+        a: 3,
         d: 'Justru karena sangat dinantikan, rasa sedihnya makin dalam → 〜だけに.',
       },
     ],

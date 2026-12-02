@@ -31,8 +31,8 @@ export interface KanjiCharItem {
     reading: string;
     meaning: string;
   }[];
-  /** Normalized SVG path strings on 0..100 viewBox for stroke-order guide animation */
-  strokePaths: string[];
+  /** Optional inline SVG path strings; authentic KanjiVG paths are lazy-loaded from kanjiStrokePaths.json */
+  strokePaths?: string[];
 }
 
 export interface KotobaItem {
@@ -120,6 +120,16 @@ export type DokkaiCategory =
   | 'Perbandingan'
   | 'Informasi';
 
+export type DokkaiQuestionType =
+  | 'mainidea'
+  | 'detail'
+  | 'infer'
+  | 'alasan'
+  | 'tujuan'
+  | 'kata'
+  | 'compare'
+  | 'info';
+
 export interface DokkaiPassage {
   id: string;
   lv: DokkaiCategory;
@@ -139,6 +149,7 @@ export interface DokkaiPassage {
   };
   qs: {
     q: string;
+    type: DokkaiQuestionType;
     opts: string[];
     a: number;
     d: string;
@@ -163,6 +174,8 @@ export interface ListeningQuestion {
   type: ListeningType;
   typeLabel: string;
   situation: string;
+  /** Relative path to pre-generated real dual-speaker MP3 under public/ (e.g. 'audio/listening/l1.mp3') */
+  audioUrl?: string;
   lines: DialogueLine[];
   q: string;
   opts: string[];
@@ -204,6 +217,17 @@ export interface SrsCardState {
   due: string; // YYYY-MM-DD
   lastReviewed: string; // YYYY-MM-DD
   lastRating?: SrsRating;
+  /** Temporarily suspended leech card excluded from daily due queue */
+  suspended?: boolean;
+  /** Epoch ms timestamp of last local modification for per-card LWW merge */
+  updatedAt?: number;
+}
+
+export interface SyncMeta {
+  /** Per-field epoch-ms timestamps for LWW scalars/maps (e.g. 'examGoal', 'profile', 'furigana', 'reminder', 'note:<id>', 'deck:<id>') */
+  fieldUpdatedAt: Record<string, number>;
+  /** Epoch-ms tombstones for deleted/unmarked items (e.g. 'deck:<id>', 'note:<id>', 'mistake:<id>', 'mk:<id>', 'hk:<id>', 'mw:<id>', 'hw:<id>', 'bp:<id>') */
+  tombstones: Record<string, number>;
 }
 
 export interface CustomCard {
@@ -474,6 +498,8 @@ export interface AppState {
     bestQuizAccuracy: number;
     totalSessions: number;
   };
+  /** Per-field LWW timestamps and tombstones for conflict-free multi-device sync */
+  syncMeta?: SyncMeta;
 }
 
 export type MainTab = 'home' | 'learn' | 'practice' | 'analytics';
@@ -490,6 +516,7 @@ export type PracticeSubTab =
   | 'quiz'
   | 'n2-formats'
   | 'dokkai'
+  | 'listening'
   | 'mock'
   | 'mistakes'
   | 'drills'

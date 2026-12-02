@@ -51,4 +51,11 @@ describe('Firestore Security Rules — Dirty Dozen Structural Audit', () => {
     assert.match(rulesText, /data\.cardNotes is map && data\.cardNotes\.size\(\) <= 1500/);
     assert.match(rulesText, /isMapListBounded\(data\.mistakeBank, 150\)/);
   });
+
+  it('9. Validates optional syncMeta LWW timestamps and tombstone maps with strict bounds', () => {
+    assert.match(rulesText, /function isValidSyncMeta\(meta\)/);
+    assert.match(rulesText, /meta\.fieldUpdatedAt is map && meta\.fieldUpdatedAt\.size\(\) <= 1000/);
+    assert.match(rulesText, /meta\.tombstones is map && meta\.tombstones\.size\(\) <= 1000/);
+    assert.match(rulesText, /'syncMeta'/);
+  });
 });

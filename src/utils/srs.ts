@@ -1,5 +1,32 @@
 import type {SrsCardState, SrsRating} from '../types';
 
+export const LEECH_THRESHOLD = 4;
+
+export function isLeechCard(card: SrsCardState | undefined): boolean {
+  return Boolean(card && card.lapses >= LEECH_THRESHOLD);
+}
+
+/**
+ * Deterministic ±5% interval fuzz/jitter (inspired by Anki) to prevent review-day
+ * clustering ("review walls") when many cards are learned on the same day.
+ * Only applies to intervals >= 4 days; returns an integer >= 1.
+ */
+export function applyIntervalJitter(interval: number, seed: string): number {
+  if (!Number.isFinite(interval) || interval < 4) return Math.max(1, Math.round(interval));
+  // Deterministic FNV-1a 32-bit hash -> [-1, 1]
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const unit = ((h >>> 0) % 10001) / 5000 - 1; // [-1, +1]
+  const rawDelta = interval * 0.05;
+  const maxDelta = interval >= 7 ? Math.max(1, Math.round(rawDelta)) : Math.round(rawDelta);
+  if (maxDelta <= 0) return Math.round(interval);
+  const delta = Math.round(unit * maxDelta);
+  return Math.max(1, Math.round(interval) + delta);
+}
+
 export function toDateKey(date: Date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -33,19 +60,26 @@ export function getIsoWeekKey(dateKey: string): string {
   return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
+export interface ScheduleOptions {
+  enableJitter?: boolean;
+  nowMs?: number;
+}
+
 /**
- * SM-2 Spaced Repetition scheduler for all study cards.
- * - again: reset reps to 0, interval 1 day (or immediate re-review), decrease ease
+ * SM-2 Spaced Repetition scheduler for all study cards with deterministic ±5% interval jitter
+ * for intervals >= 4 days to distribute future review load smoothly.
+ * - again: reset reps to 0, interval 1 day, increment lapses, decrease ease
  * - hard: modest interval bump (1.2x), slight ease penalty
  * - good: standard SM-2 progression (1 -> 3 -> 7 -> interval * ease)
- * - easy: accelerated progression (4 -> interval * ease * 1.3), ease bonus
+ * - easy: accelerated progression (4 -> 7 -> interval * ease * 1.3), ease bonus
  */
 export function scheduleSrsCard(
   existing: SrsCardState | undefined,
   id: string,
   deck: SrsCardState['deck'],
   rating: SrsRating,
-  todayKey: string = toDateKey()
+  todayKey: string = toDateKey(),
+  options?: ScheduleOptions
 ): SrsCardState {
   const prev: SrsCardState = existing ?? {
     id,
@@ -103,6 +137,11 @@ export function scheduleSrsCard(
     ease = Math.min(3.0, Number((ease + 0.15).toFixed(2)));
   }
 
+  const useJitter = options?.enableJitter ?? true;
+  if (useJitter && interval >= 4) {
+    interval = applyIntervalJitter(interval, `${id}|${todayKey}|${reps}|${rating}`);
+  }
+
   return {
     id,
     deck,
@@ -113,6 +152,8 @@ export function scheduleSrsCard(
     due: addDays(todayKey, interval),
     lastReviewed: todayKey,
     lastRating: rating,
+    ...(prev.suspended ? {suspended: true} : {}),
+    updatedAt: options?.nowMs ?? Date.now(),
   };
 }
 
@@ -135,12 +176,15 @@ export interface DueQueueResult {
   newIds: string[];
   queue: string[];
   remainingNewAllowance: number;
+  suspendedIds: string[];
+  leechIds: string[];
 }
 
 /**
  * Builds today's SRS study queue:
- * 1. All reviewed cards whose `due <= todayKey`, ordered oldest-due first
- * 2. Up to `max(0, newCardsPerDay - newStudiedToday)` unseen cards from the deck
+ * 1. Skips suspended leech cards (`card.suspended === true`)
+ * 2. All active reviewed cards whose `due <= todayKey`, ordered oldest-due first
+ * 3. Up to `max(0, newCardsPerDay - newStudiedToday)` unseen cards from the deck
  */
 export function buildDueQueue(
   allItemIds: readonly string[],
@@ -151,9 +195,18 @@ export function buildDueQueue(
 ): DueQueueResult {
   const dueCards: {id: string; due: string; lapses: number}[] = [];
   const unseenIds: string[] = [];
+  const suspendedIds: string[] = [];
+  const leechIds: string[] = [];
 
   for (const id of allItemIds) {
     const card = srsMap[id];
+    if (isLeechCard(card)) {
+      leechIds.push(id);
+    }
+    if (card?.suspended) {
+      suspendedIds.push(id);
+      continue;
+    }
     if (!card) {
       unseenIds.push(id);
     } else if (card.due <= todayKey) {
@@ -175,6 +228,8 @@ export function buildDueQueue(
     newIds,
     queue: [...dueIds, ...newIds],
     remainingNewAllowance,
+    suspendedIds,
+    leechIds,
   };
 }
 
@@ -189,11 +244,6 @@ export interface StreakUpdateResult {
 
 /**
  * Updates study streak with 1 Streak Freeze per ISO week.
- * - Same day: unchanged
- * - Consecutive day (gap === 1): streak + 1
- * - Missed exactly 1 day (gap === 2) AND freeze not yet used this ISO week:
- *   consume weekly Streak Freeze and continue streak + 1!
- * - Missed >= 2 days OR freeze already consumed this week: reset streak to 1
  */
 export function updateStreakWithFreeze(
   current: {

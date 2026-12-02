@@ -49,9 +49,19 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-          globIgnores: ['**/assets/aistudio/**'],
+          globIgnores: ['**/assets/aistudio/**', '**/audio/listening/**'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: /\/audio\/listening\/.*\.mp3$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'n2jago-listening-audio-v1',
+                cacheableResponse: {statuses: [0, 200, 206]},
+                rangeRequests: true,
+                expiration: {maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 365},
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'StaleWhileRevalidate',
@@ -72,7 +82,10 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // Disabled in dev server to avoid Vite 8 `SendBeforeConnectError` from
+          // vite-plugin-pwa's `registerDevSW` calling `import.meta.hot.send` before
+          // HMR connects (or when DISABLE_HMR=true). Full PWA & SW run in production builds.
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
@@ -94,6 +107,27 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              if (id.includes('firebase')) return 'firebase-vendor';
+              if (id.includes('react') || id.includes('scheduler')) return 'react-vendor';
+              if (id.includes('lucide-react')) return 'icons-vendor';
+            }
+            if (id.includes('kanjiStrokePaths.json')) return 'data-kanjivg';
+            if (id.includes('/src/data/dokkai')) return 'data-reading';
+            if (id.includes('/src/data/listening')) return 'data-listening';
+            if (id.includes('/src/data/kotoba') || id.includes('/src/data/kanjiVocab')) return 'data-vocab';
+            if (id.includes('/src/data/n2ExamDrills') || id.includes('/src/data/diagnostic') || id.includes('/src/data/practiceOrig')) {
+              return 'data-drills';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

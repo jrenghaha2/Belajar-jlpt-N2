@@ -5,7 +5,7 @@ import type {AppState, DiagnosticQuestion, DokkaiPassage, ListeningQuestion, Moc
 import {calculateJlptScore, calculateWrittenMockScore} from '../utils/jlptScoring';
 import type {MistakeInput} from '../utils/mistakes';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
-import {speakDialogue, stopSpeaking} from '../utils/tts';
+import {playListeningAudio, speakDialogue, stopSpeaking} from '../utils/tts';
 import {RubyText} from './ShellComponents';
 
 type MockStage = 'intro' | 'sec1' | 'sec2' | 'sec3' | 'result';
@@ -26,7 +26,7 @@ interface ShuffledListening extends ListeningQuestion {
 const SECTION_TIMERS: Record<'sec1' | 'sec2' | 'sec3', number> = {
   sec1: 15 * 60, // 15 min Language Knowledge (15 items)
   sec2: 18 * 60, // 18 min Reading (3 passages)
-  sec3: 12 * 60, // 12 min Listening (6 items across all 4 types)
+  sec3: 22 * 60, // 22 min Listening (14 items across all 4 official JLPT types)
 };
 
 export function MockExamView({
@@ -107,12 +107,12 @@ export function MockExamView({
       })),
     }));
 
-    // Pick 6 Listening items covering all 4 official JLPT types
+    // Pick 14 Listening items covering all 4 official JLPT types (4 kadai + 4 point + 3 gaiyou + 3 sokuji)
     const s3Pool = [
-      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'kadai')).slice(0, 2),
-      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'point')).slice(0, 2),
-      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'gaiyou')).slice(0, 1),
-      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'sokuji')).slice(0, 1),
+      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'kadai')).slice(0, 4),
+      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'point')).slice(0, 4),
+      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'gaiyou')).slice(0, 3),
+      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'sokuji')).slice(0, 3),
     ];
     const s3: ShuffledListening[] = s3Pool.map((item, i) => ({
       ...item,
@@ -270,10 +270,23 @@ export function MockExamView({
     if (used >= 1) return; // Official JLPT strict 1x play limit in Mock Exam!
     setSec3Plays((p) => ({...p, [item.id]: used + 1}));
     setPlayingId(item.id);
-    cancelAudioRef.current = speakDialogue(item.lines, {
-      rate,
-      onComplete: () => setPlayingId(null),
-    });
+    if (item.audioUrl) {
+      cancelAudioRef.current = playListeningAudio(item.audioUrl, {
+        rate,
+        onComplete: () => setPlayingId(null),
+        onError: () => {
+          cancelAudioRef.current = speakDialogue(item.lines, {
+            rate,
+            onComplete: () => setPlayingId(null),
+          });
+        },
+      });
+    } else {
+      cancelAudioRef.current = speakDialogue(item.lines, {
+        rate,
+        onComplete: () => setPlayingId(null),
+      });
+    }
   };
 
   const totalSec2Qs = useMemo(
@@ -319,7 +332,7 @@ export function MockExamView({
                   : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
-              Mode Tulis 120 Poin (Disarankan · Tanpa Audio)
+              Mode Tulis 120 Poin (Cepat · Tanpa Audio)
             </button>
             <button
               type="button"
@@ -330,7 +343,7 @@ export function MockExamView({
                   : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
-              Mode 3 Bagian + Audio TTS (180 Poin)
+              Mode Lengkap 3 Bagian + Audio Asli (180 Poin)
             </button>
           </div>
 
@@ -354,10 +367,10 @@ export function MockExamView({
             {!isWritten && (
               <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
                 <div className="jp text-xs font-bold text-slate-900 dark:text-white">
-                  3. 聴解 (Listening TTS)
+                  3. 聴解 (Audio Dua Suara)
                 </div>
                 <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
-                  6 soal (4 tipe JLPT) · 1x putar · 12 menit
+                  14 soal (4 tipe JLPT) · 1x putar · 22 menit
                 </div>
               </div>
             )}

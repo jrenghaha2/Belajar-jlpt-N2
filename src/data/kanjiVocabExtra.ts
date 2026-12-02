@@ -445,6 +445,8 @@ const EXTRA_KANJI_VOCAB_RAW: RawKanjiVocab[] = [
   ['総合的', 'そうごうてき', 'menyeluruh, komprehensif', '複数の要素を総合的に判断して決定した。', 'Memutuskan dengan menilai berbagai faktor secara menyeluruh.', 'medium'],
   ['抜本的', 'ばっぽんてき', 'radikal mendasar dari akar', '抜本的な構造改革が求められている。', 'Dibutuhkan reformasi struktur mendasar dari akarnya.', 'hard'],
   ['飛躍的', 'ひやくてき', 'melonjak pesat sekali', '通信速度が飛躍的に向上した。', 'Kecepatan komunikasi meningkat pesat sekali.', 'hard'],
+  ['勃つ', 'たつ', 'bangkit tiba-tiba, berdiri tegak (fisiologis/literer)', '静かだった場に新たな機運が勃つ瞬間を感じた。', 'Merasakan momen ketika momentum baru bangkit tiba-tiba di situasi yang tenang.', 'hard'],
+  ['勃発', 'ぼっぱつ', 'meletus tiba-tiba (konflik/insiden)', '予期せぬ紛争が勃発し、市場が混乱した。', 'Konflik tak terduga meletus tiba-tiba sehingga pasar menjadi kacau.', 'hard'],
 ];
 
 export const KANJI_VOCAB_EXTRA: KanjiVocabItem[] = EXTRA_KANJI_VOCAB_RAW.map(
