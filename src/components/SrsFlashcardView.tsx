@@ -30,6 +30,7 @@ interface UnifiedCard {
   id: string;
   deck: 'kanji' | 'kotoba' | 'bunpou' | 'custom';
   front: string;
+  frontRuby?: string;
   reading: string;
   meaning: string;
   exampleRuby?: string;
@@ -192,6 +193,7 @@ export function SrsFlashcardView({
         id: b.id,
         deck: 'bunpou',
         front: b.p,
+        frontRuby: b.pRuby,
         reading: b.setsu || '',
         meaning: b.m,
         exampleRuby: b.ex,
@@ -825,7 +827,14 @@ export function SrsFlashcardView({
                             : 'text-5xl sm:text-7xl'
                       }`}
                     >
-                      {currentCard.front}
+                      {currentCard.frontRuby ? (
+                        <RubyText
+                          html={currentCard.frontRuby}
+                          showFurigana={state.furigana.flashcards}
+                        />
+                      ) : (
+                        currentCard.front
+                      )}
                     </div>
                     {state.furigana.flashcards && currentCard.reading && (
                       <div className="jp mt-3 text-base font-medium text-slate-500 dark:text-slate-400">
@@ -857,7 +866,11 @@ export function SrsFlashcardView({
                     <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
                       <div>
                         <span className="jp text-2xl font-bold text-slate-900 dark:text-white">
-                          {currentCard.front}
+                          {currentCard.frontRuby ? (
+                            <RubyText html={currentCard.frontRuby} showFurigana={true} />
+                          ) : (
+                            currentCard.front
+                          )}
                         </span>
                         {currentCard.reading && (
                           <span className="jp ml-2 text-sm font-medium text-sky-700 dark:text-sky-400">
@@ -873,11 +886,17 @@ export function SrsFlashcardView({
                     {currentCard.exampleRuby && (
                       <div className="rounded-xl bg-slate-50 p-3.5 dark:bg-slate-800/60">
                         <div className="flex items-start justify-between gap-2">
-                          <RubyText
-                            html={currentCard.exampleRuby}
-                            showFurigana={state.furigana.examples}
-                            className="text-sm leading-relaxed text-slate-900 dark:text-slate-100"
-                          />
+                          {currentCard.deck === 'custom' ? (
+                            <span className="jp text-sm leading-relaxed text-slate-900 dark:text-slate-100">
+                              {currentCard.exampleRuby}
+                            </span>
+                          ) : (
+                            <RubyText
+                              html={currentCard.exampleRuby}
+                              showFurigana={state.furigana.examples}
+                              className="text-sm leading-relaxed text-slate-900 dark:text-slate-100"
+                            />
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {

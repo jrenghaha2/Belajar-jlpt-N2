@@ -1,4 +1,5 @@
 import type {QuizModeChoice, QuizModelKey, QuizSessionRecord} from '../types';
+import {stripRubyHtml} from './ruby';
 import {shuffleArray} from './shuffle';
 
 export interface QuizVocabEntry {
@@ -83,15 +84,11 @@ export function getActiveModelsForChoice(choice: QuizModeChoice, isBunpou = fals
   return [choice];
 }
 
-function stripHtmlTags(s: string): string {
-  return s.replace(/<rt>.*?<\/rt>/g, '').replace(/<[^>]+>/g, '');
-}
-
 /**
  * Checks whether an item's example sentence can form a clean cloze blank for `ex2k`.
  */
 export function buildClozeSentence(item: QuizVocabEntry): {sentence: string; matched: string} | null {
-  const plain = stripHtmlTags(item.ex || '').trim();
+  const plain = stripRubyHtml(item.ex || '').trim();
   if (!plain) return null;
 
   // Direct substring match on full word (or cleaned stem for bunpou/verbs)
@@ -223,7 +220,7 @@ export function generateMultiModelQuiz(
     } else if (model === 'r2k') {
       promptMain = item.r;
     } else if (model === 'ex2k') {
-      promptMain = cloze || item.ex;
+      promptMain = cloze || stripRubyHtml(item.ex || '');
       promptSub = item.exi;
     }
 

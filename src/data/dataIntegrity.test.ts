@@ -22,6 +22,8 @@ import {
   PRACTICE_QUESTIONS,
 } from './index';
 import kanjiStrokePaths from './kanjiStrokePaths.json' with {type: 'json'};
+import {stripRubyHtml} from '../utils/ruby';
+import {recordMistakes, sanitizeMistakeBank} from '../utils/mistakes';
 
 const VALID_DOKKAI_TYPES = new Set<DokkaiQuestionType>([
   'mainidea',
@@ -204,4 +206,178 @@ test('KONTRAS_GROUPS, N2 exam drills, and N2 traps datasets maintain structural 
   assert.equal(N2_PARAPHRASE_LIST.length, 20);
   assert.equal(COMPOUND_VERBS.length, 60);
   assert.equal(CONFUSABLE_KANJI.length, 24);
+});
+
+function assertNoHtmlTags(label: string, value: string | undefined): void {
+  if (!value) return;
+  assert.ok(
+    !/<\/?[a-zA-Z][^>]*>/.test(value),
+    `${label} must not contain raw HTML/ruby tags, got: ${value}`
+  );
+}
+
+function assertValidRubyMarkup(label: string, value: string | undefined): void {
+  if (!value || !value.includes('<')) return;
+  const tags = value.match(/<[^>]+>/g) || [];
+  let rubyDepth = 0;
+  let rtDepth = 0;
+  for (const tag of tags) {
+    assert.ok(
+      /^<\/?(ruby|rt|rp)>$/.test(tag),
+      `${label} contains unexpected HTML tag ${tag} in: ${value}`
+    );
+    if (tag === '<ruby>') rubyDepth += 1;
+    else if (tag === '</ruby>') rubyDepth -= 1;
+    else if (tag === '<rt>') rtDepth += 1;
+    else if (tag === '</rt>') rtDepth -= 1;
+    assert.ok(rubyDepth >= 0 && rubyDepth <= 1, `${label} unbalanced <ruby> in: ${value}`);
+    assert.ok(rtDepth >= 0 && rtDepth <= 1, `${label} unbalanced <rt> in: ${value}`);
+  }
+  assert.equal(rubyDepth, 0, `${label} unclosed <ruby> in: ${value}`);
+  assert.equal(rtDepth, 0, `${label} unclosed <rt> in: ${value}`);
+}
+
+test('Plain-text fields across all datasets contain zero raw <ruby> or HTML tags', () => {
+  for (const b of BUNPOU_LIST) {
+    assertNoHtmlTags(`BUNPOU_LIST[${b.id}].p`, b.p);
+    assertValidRubyMarkup(`BUNPOU_LIST[${b.id}].pRuby`, b.pRuby);
+    if (/[\u4e00-\u9faf]/.test(b.p)) {
+      assert.ok(
+        b.pRuby && b.pRuby.includes('<ruby>') && b.pRuby.includes('<rt>'),
+        `BUNPOU_LIST[${b.id}] (${b.p}) contains kanji and must provide pRuby furigana`
+      );
+    }
+    assertNoHtmlTags(`BUNPOU_LIST[${b.id}].m`, b.m);
+    assertNoHtmlTags(`BUNPOU_LIST[${b.id}].d`, b.d);
+    assertNoHtmlTags(`BUNPOU_LIST[${b.id}].setsu`, b.setsu);
+    assertNoHtmlTags(`BUNPOU_LIST[${b.id}].exi`, b.exi);
+    assertValidRubyMarkup(`BUNPOU_LIST[${b.id}].ex`, b.ex);
+    assertValidRubyMarkup(`BUNPOU_LIST[${b.id}].ex2`, b.ex2);
+  }
+
+  for (const k of KANJI_VOCAB) {
+    assertNoHtmlTags(`KANJI_VOCAB[${k.id}].k`, k.k);
+    assertNoHtmlTags(`KANJI_VOCAB[${k.id}].r`, k.r);
+    assertNoHtmlTags(`KANJI_VOCAB[${k.id}].m`, k.m);
+    assertNoHtmlTags(`KANJI_VOCAB[${k.id}].ex`, k.ex);
+    assertValidRubyMarkup(`KANJI_VOCAB[${k.id}].exRuby`, k.exRuby);
+  }
+
+  for (const w of KOTOBA_LIST) {
+    assertNoHtmlTags(`KOTOBA_LIST[${w.id}].k`, w.k);
+    assertNoHtmlTags(`KOTOBA_LIST[${w.id}].r`, w.r);
+    assertNoHtmlTags(`KOTOBA_LIST[${w.id}].m`, w.m);
+    assertNoHtmlTags(`KOTOBA_LIST[${w.id}].ex`, w.ex);
+    assertValidRubyMarkup(`KOTOBA_LIST[${w.id}].exRuby`, w.exRuby);
+    assertValidRubyMarkup(`KOTOBA_LIST[${w.id}].ex2Ruby`, w.ex2Ruby);
+  }
+
+  for (const c of KANJI_CHARS) {
+    assertNoHtmlTags(`KANJI_CHARS[${c.char}].char`, c.char);
+    assertNoHtmlTags(`KANJI_CHARS[${c.char}].meaning`, c.meaning);
+  }
+
+  for (const g of KONTRAS_GROUPS) {
+    assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].title`, g.title);
+    assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].desc`, g.desc);
+    for (const [pat, nuance, ex] of g.items) {
+      assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].pattern`, pat);
+      assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].nuance`, nuance);
+      assertValidRubyMarkup(`KONTRAS_GROUPS[${g.id}].ex`, ex);
+    }
+    for (const q of g.quiz) {
+      assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].quiz.q`, q.q);
+      for (const opt of q.opts) assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].quiz.opt`, opt);
+      assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].quiz.d`, q.d);
+    }
+  }
+
+  for (const q of PRACTICE_QUESTIONS) {
+    if (/読み方|bacaan/i.test(q.q) || q.type === 'Reading') {
+      assertNoHtmlTags(`PRACTICE_QUESTIONS[${q.id}].q (reading test must not leak furigana)`, q.q);
+    } else {
+      assertValidRubyMarkup(`PRACTICE_QUESTIONS[${q.id}].q`, q.q);
+    }
+    for (const opt of q.opts || []) {
+      assertValidRubyMarkup(`PRACTICE_QUESTIONS[${q.id}].opt`, opt);
+    }
+    assertValidRubyMarkup(`PRACTICE_QUESTIONS[${q.id}].d`, q.d);
+  }
+
+  for (const q of DIAGNOSTIC_BANK) {
+    assertNoHtmlTags(`DIAGNOSTIC_BANK[${q.id}].q`, q.q);
+    for (const opt of q.opts) assertNoHtmlTags(`DIAGNOSTIC_BANK[${q.id}].opt`, opt);
+    assertNoHtmlTags(`DIAGNOSTIC_BANK[${q.id}].d`, q.d);
+  }
+
+  for (const p of DOKKAI_PASSAGES) {
+    assertNoHtmlTags(`DOKKAI_PASSAGES[${p.id}].title`, p.title);
+    assertValidRubyMarkup(`DOKKAI_PASSAGES[${p.id}].titleRuby`, p.titleRuby);
+    for (const para of [...p.paras, ...(p.parasB || [])]) {
+      assertValidRubyMarkup(`DOKKAI_PASSAGES[${p.id}].para`, para);
+    }
+    for (const q of p.qs) {
+      assertValidRubyMarkup(`DOKKAI_PASSAGES[${p.id}].q`, q.q);
+      for (const opt of q.opts) assertValidRubyMarkup(`DOKKAI_PASSAGES[${p.id}].opt`, opt);
+      assertNoHtmlTags(`DOKKAI_PASSAGES[${p.id}].d`, q.d);
+    }
+  }
+
+  for (const l of LISTENING_QUESTIONS) {
+    assertNoHtmlTags(`LISTENING_QUESTIONS[${l.id}].q`, l.q);
+    assertNoHtmlTags(`LISTENING_QUESTIONS[${l.id}].situation`, l.situation);
+    for (const opt of l.opts) assertNoHtmlTags(`LISTENING_QUESTIONS[${l.id}].opt`, opt);
+    for (const ln of l.lines) {
+      assertNoHtmlTags(`LISTENING_QUESTIONS[${l.id}].line.text`, ln.text);
+      assertValidRubyMarkup(`LISTENING_QUESTIONS[${l.id}].line.ruby`, ln.ruby);
+    }
+  }
+
+  for (const v of COMPOUND_VERBS) {
+    assertNoHtmlTags(`COMPOUND_VERBS[${v.id}].word`, v.word);
+    assertNoHtmlTags(`COMPOUND_VERBS[${v.id}].ex`, v.ex);
+    assertValidRubyMarkup(`COMPOUND_VERBS[${v.id}].exRuby`, v.exRuby);
+  }
+
+  for (const o of ONOMATOPOEIA_LIST) {
+    assertNoHtmlTags(`ONOMATOPOEIA_LIST[${o.id}].word`, o.word);
+    assertNoHtmlTags(`ONOMATOPOEIA_LIST[${o.id}].ex`, o.ex);
+    assertValidRubyMarkup(`ONOMATOPOEIA_LIST[${o.id}].exRuby`, o.exRuby);
+  }
+});
+
+test('stripRubyHtml and mistake bank sanitizers eliminate legacy raw <ruby> tags', () => {
+  assert.equal(stripRubyHtml('〜<ruby>最中<rt>さいちゅう</rt></ruby>に'), '〜最中に');
+  assert.equal(stripRubyHtml('<ruby>誤解<rt>ごかい</rt></ruby>を招きかねない。'), '誤解を招きかねない。');
+
+  const recorded = recordMistakes([], [
+    {
+      id: 'quiz_k2m_p38',
+      source: 'quiz',
+      categoryLabel: 'Kuis 5 Model',
+      prompt: '〜<ruby>最中<rt>さいちゅう</rt></ruby>に',
+      options: ['<ruby>促す<rt>うながす</rt></ruby>', 'lainnya'],
+      correctIndex: 0,
+      explanation: 'Contoh: <ruby>会議<rt>かいぎ</rt></ruby>の最中に電話が鳴った。',
+    },
+  ]);
+  assert.equal(recorded[0].prompt, '〜最中に');
+  assert.equal(recorded[0].options[0], '促す');
+  assert.equal(recorded[0].explanation, 'Contoh: 会議の最中に電話が鳴った。');
+
+  const sanitized = sanitizeMistakeBank([
+    {
+      id: 'legacy_1',
+      source: 'quiz',
+      categoryLabel: 'Kuis 5 Model',
+      prompt: '〜を<ruby>通<rt>つう</rt></ruby>じて',
+      options: ['A', 'B'],
+      correctIndex: 0,
+      explanation: '<ruby>経験<rt>けいけん</rt></ruby>を通じて学んだ。',
+      wrongCount: 2,
+      lastWrongAt: '2026-12-01T00:00:00.000Z',
+    },
+  ]);
+  assert.equal(sanitized[0].prompt, '〜を通じて');
+  assert.equal(sanitized[0].explanation, '経験を通じて学んだ。');
 });

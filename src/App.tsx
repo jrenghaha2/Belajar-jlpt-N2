@@ -259,6 +259,7 @@ export default function App() {
               )}
               {learnSub === 'kontras' && (
                 <KontrasView
+                  showFurigana={state.furigana.examples}
                   onRecordQuiz={(correct, total) => {
                     recordQuizSession('bunpou', correct, total, correct * 8 + 5);
                     pushToast(`Grammar Kontras selesai: ${correct}/${total} benar!`, 'success');
@@ -380,6 +381,7 @@ export default function App() {
               )}
               {practiceSub === 'drills' && (
                 <ProductionDrillsView
+                  showFurigana={state.furigana.quiz}
                   onRecordResult={(correct) => {
                     recordQuizSession('bunpou', correct ? 1 : 0, 1, correct ? 10 : 3);
                   }}

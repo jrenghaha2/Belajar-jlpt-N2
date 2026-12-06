@@ -1,4 +1,5 @@
 import type {MistakeRecord, MistakeSource} from '../types';
+import {stripRubyHtml} from './ruby';
 
 export const MAX_MISTAKE_BANK = 150;
 export const MAX_CARD_NOTES = 1500;
@@ -40,7 +41,7 @@ export function recordMistakes(
   for (const raw of inputs) {
     if (!raw.id || !raw.prompt || !Array.isArray(raw.options) || raw.options.length < 2) continue;
     const prev = map.get(raw.id);
-    const safeOptions = raw.options.slice(0, 6).map((o) => String(o).slice(0, 240));
+    const safeOptions = raw.options.slice(0, 6).map((o) => stripRubyHtml(String(o)).slice(0, 240));
     const safeCorrect = Math.max(0, Math.min(safeOptions.length - 1, Math.round(raw.correctIndex)));
     const safePicked =
       typeof raw.lastPickedIndex === 'number' &&
@@ -52,12 +53,12 @@ export function recordMistakes(
     map.set(raw.id, {
       id: raw.id.slice(0, 100),
       source: VALID_SOURCES.has(raw.source) ? raw.source : 'quiz',
-      categoryLabel: String(raw.categoryLabel || 'Latihan N2').slice(0, 60),
-      prompt: String(raw.prompt).slice(0, 400),
+      categoryLabel: stripRubyHtml(String(raw.categoryLabel || 'Latihan N2')).slice(0, 60),
+      prompt: stripRubyHtml(String(raw.prompt)).slice(0, 400),
       options: safeOptions,
       correctIndex: safeCorrect,
       ...(safePicked !== undefined ? {lastPickedIndex: safePicked} : {}),
-      explanation: String(raw.explanation || '').slice(0, 500),
+      explanation: stripRubyHtml(String(raw.explanation || '')).slice(0, 500),
       wrongCount: (prev?.wrongCount ?? 0) + 1,
       lastWrongAt: nowIso,
     });
@@ -120,7 +121,7 @@ export function sanitizeMistakeBank(raw: unknown): MistakeRecord[] {
     const options = obj.options
       .filter((o): o is string => typeof o === 'string')
       .slice(0, 6)
-      .map((o) => o.slice(0, 240));
+      .map((o) => stripRubyHtml(o).slice(0, 240));
     if (options.length < 2) continue;
     const correctIndex =
       typeof obj.correctIndex === 'number' && Number.isFinite(obj.correctIndex)
@@ -141,13 +142,13 @@ export function sanitizeMistakeBank(raw: unknown): MistakeRecord[] {
         : 'quiz',
       categoryLabel:
         typeof obj.categoryLabel === 'string'
-          ? obj.categoryLabel.slice(0, 60)
+          ? stripRubyHtml(obj.categoryLabel).slice(0, 60)
           : 'Latihan N2',
-      prompt: obj.prompt.slice(0, 400),
+      prompt: stripRubyHtml(obj.prompt).slice(0, 400),
       options,
       correctIndex,
       ...(lastPickedIndex !== undefined ? {lastPickedIndex} : {}),
-      explanation: typeof obj.explanation === 'string' ? obj.explanation.slice(0, 500) : '',
+      explanation: typeof obj.explanation === 'string' ? stripRubyHtml(obj.explanation).slice(0, 500) : '',
       wrongCount:
         typeof obj.wrongCount === 'number' && Number.isFinite(obj.wrongCount)
           ? Math.max(1, Math.min(999, Math.round(obj.wrongCount)))

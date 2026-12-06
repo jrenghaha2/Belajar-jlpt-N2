@@ -35,7 +35,9 @@ import {
   type QuizVocabEntry,
 } from '../utils/quizMultiModel';
 import type {MistakeInput} from '../utils/mistakes';
+import {stripRubyHtml} from '../utils/ruby';
 import {speakJapanese} from '../utils/tts';
+import {RubyText} from './ShellComponents';
 
 function formatShortDate(iso: string): string {
   try {
@@ -149,7 +151,8 @@ export function MultiModelQuizView({
       k: b.p,
       r: b.setsu || '',
       m: b.m,
-      ex: b.ex,
+      ex: stripRubyHtml(b.ex),
+      exRuby: b.ex,
       exi: b.exi,
       lv: b.lv,
     }));
@@ -1024,9 +1027,14 @@ export function MultiModelQuizView({
                   = {q.item.m}
                 </span>
               </div>
-              {q.item.ex && (
-                <p className="jp mt-1.5 text-slate-700 dark:text-slate-300">
-                  {q.item.ex} <span className="text-slate-500">({q.item.exi})</span>
+              {(q.item.exRuby || q.item.ex) && (
+                <p className="mt-1.5 text-slate-700 dark:text-slate-300">
+                  {q.item.exRuby ? (
+                    <RubyText html={q.item.exRuby} showFurigana={state.furigana.examples} />
+                  ) : (
+                    <span className="jp">{q.item.ex}</span>
+                  )}{' '}
+                  <span className="text-slate-500">({q.item.exi})</span>
                 </p>
               )}
             </div>

@@ -5,6 +5,7 @@ import type {AppState, DiagnosticQuestion, DiagnosticResult, PracticeQuestionKin
 import type {MistakeInput} from '../utils/mistakes';
 import {checkSentenceOrder, isProductionAnswerCorrect} from '../utils/productionMatch';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
+import {RubyText} from './ShellComponents';
 
 /* ==================== 1. AUTO QUIZ ENGINE ==================== */
 export function QuizEngineView({
@@ -203,8 +204,10 @@ export function QuizEngineView({
 /* ==================== 2. PRODUCTION DRILLS (Tolerant Fill & ★ Ordering) ==================== */
 export function ProductionDrillsView({
   onRecordResult,
+  showFurigana = true,
 }: {
   onRecordResult: (correct: boolean) => void;
+  showFurigana?: boolean;
 }) {
   const [kindFilter, setKindFilter] = useState<'ALL' | PracticeQuestionKind>('fill');
   const [idx, setIdx] = useState(0);
@@ -309,8 +312,8 @@ export function ProductionDrillsView({
           </span>
         </div>
 
-        <p className="jp mt-3 text-lg font-bold leading-relaxed text-slate-900 dark:text-white">
-          {item.q}
+        <p className="mt-3 text-lg font-bold leading-relaxed text-slate-900 dark:text-white">
+          <RubyText html={item.q} showFurigana={showFurigana} />
         </p>
 
         {/* Fill-in-the-blank (Tolerant Kana/Kanji matching) */}
@@ -432,7 +435,7 @@ export function ProductionDrillsView({
                   className={`jp flex w-full items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-left text-sm font-medium ${cls}`}
                 >
                   <span className="font-mono font-bold">{String.fromCharCode(65 + optIdx)}.</span>
-                  <span>{opt}</span>
+                  <RubyText html={opt} showFurigana={showFurigana} />
                 </button>
               );
             })}
@@ -457,7 +460,9 @@ export function ProductionDrillsView({
                 Jawaban diterima: <strong>{item.acceptedAnswers.join(' / ')}</strong>
               </div>
             )}
-            <p className="mt-1.5 leading-relaxed">{item.d}</p>
+            <p className="mt-1.5 leading-relaxed">
+              <RubyText html={item.d} showFurigana={true} />
+            </p>
           </div>
         )}
 

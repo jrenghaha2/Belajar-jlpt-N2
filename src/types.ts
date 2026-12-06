@@ -73,6 +73,7 @@ export interface BunpouItem {
   id: string;
   lv: JlptLevel;
   p: string;
+  pRuby?: string;
   m: string;
   d: string;
   ex: string;

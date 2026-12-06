@@ -592,6 +592,7 @@ export function BunpouView({
       const note = (state.cardNotes[b.id] || '').toLowerCase();
       return (
         b.p.toLowerCase().includes(q) ||
+        (b.pRuby ? b.pRuby.toLowerCase().includes(q) : false) ||
         b.m.toLowerCase().includes(q) ||
         b.d.toLowerCase().includes(q) ||
         note.includes(q)
@@ -647,8 +648,12 @@ export function BunpouView({
               >
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="jp text-base font-bold text-slate-900 dark:text-white">
-                      {b.p}
+                    <span className="text-base font-bold leading-relaxed text-slate-900 dark:text-white">
+                      {b.pRuby ? (
+                        <RubyText html={b.pRuby} showFurigana={state.furigana.examples} />
+                      ) : (
+                        <span className="jp">{b.p}</span>
+                      )}
                     </span>
                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                       · {b.lv}
@@ -752,8 +757,10 @@ export function BunpouView({
 
 export function KontrasView({
   onRecordQuiz,
+  showFurigana = true,
 }: {
   onRecordQuiz: (correct: number, total: number) => void;
+  showFurigana?: boolean;
 }) {
   const [groupId, setGroupId] = useState(KONTRAS_GROUPS[0]?.id || 'g1');
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -814,7 +821,9 @@ export function KontrasView({
             >
               <div className="jp text-sm font-bold text-sky-700 dark:text-sky-400">{pattern}</div>
               <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{nuance}</p>
-              <p className="jp mt-1.5 text-xs text-slate-500 dark:text-slate-400">{ex}</p>
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <RubyText html={ex} showFurigana={showFurigana} />
+              </p>
             </div>
           ))}
         </div>

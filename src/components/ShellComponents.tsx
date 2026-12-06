@@ -313,8 +313,8 @@ export function FuriganaModal({
     {key: 'flashcards', label: 'Flashcard SRS', desc: 'Tampilkan cara baca pada kartu depan/belakang'},
     {
       key: 'examples',
-      label: 'Contoh Kalimat',
-      desc: `Furigana pada ${KANJI_VOCAB.length} Kosakata Kanji, ${KOTOBA_LIST.length} Kotoba & ${ONOMATOPOEIA_LIST.length} Onomatope`,
+      label: 'Pola Bunpou & Contoh Kalimat',
+      desc: `Furigana pada pola Bunpou, ${KANJI_VOCAB.length} Kanji, ${KOTOBA_LIST.length} Kotoba & ${ONOMATOPOEIA_LIST.length} Onomatope`,
     },
     {key: 'dokkai', label: 'Bacaan Dokkai', desc: 'Furigana lengkap pada 32 teks bacaan N2'},
     {key: 'quiz', label: 'Kuis & Pembahasan', desc: 'Bantuan bacaan pada soal kuis & pembahasan'},
