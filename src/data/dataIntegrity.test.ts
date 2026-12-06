@@ -22,7 +22,7 @@ import {
   PRACTICE_QUESTIONS,
 } from './index';
 import kanjiStrokePaths from './kanjiStrokePaths.json' with {type: 'json'};
-import {stripRubyHtml} from '../utils/ruby';
+import {sanitizeRubyHtml, stripRubyHtml} from '../utils/ruby';
 import {recordMistakes, sanitizeMistakeBank} from '../utils/mistakes';
 
 const VALID_DOKKAI_TYPES = new Set<DokkaiQuestionType>([
@@ -380,4 +380,72 @@ test('stripRubyHtml and mistake bank sanitizers eliminate legacy raw <ruby> tags
   ]);
   assert.equal(sanitized[0].prompt, '〜を通じて');
   assert.equal(sanitized[0].explanation, '経験を通じて学んだ。');
+});
+
+test('KANJI_CHARS compounds contain their parent kanji and 客観的 reading is accurate', () => {
+  for (const item of KANJI_CHARS) {
+    assert.ok(item.compounds.length > 0, `Kanji ${item.char} must have at least one compound`);
+    for (const c of item.compounds) {
+      assert.ok(
+        c.word.includes(item.char),
+        `Kanji ${item.char} compound "${c.word}" does not contain parent kanji "${item.char}"`
+      );
+      assert.ok(c.reading.trim().length > 0, `Empty reading on compound ${c.word}`);
+      assert.ok(c.meaning.trim().length > 0, `Empty meaning on compound ${c.word}`);
+    }
+  }
+
+  const kyakkanteki = KANJI_VOCAB.find((k) => k.k === '客観的');
+  assert.ok(kyakkanteki, '客観的 must exist in KANJI_VOCAB');
+  assert.equal(kyakkanteki.r, 'きゃっかんてき');
+});
+
+test('DOKKAI_PASSAGES and LISTENING_QUESTIONS avoid option-length bias (10% <= unique-longest-is-answer <= 35%)', () => {
+  const measureUniqueLongestShare = (items: {opts: string[]; a: number}[]) => {
+    let uniqueLongestIsAns = 0;
+    for (const q of items) {
+      const lens = q.opts.map((o) => stripRubyHtml(o).trim().length);
+      const maxLen = Math.max(...lens);
+      const longestIndices = lens
+        .map((len, idx) => (len === maxLen ? idx : -1))
+        .filter((idx) => idx !== -1);
+      if (longestIndices.length === 1 && longestIndices[0] === q.a) {
+        uniqueLongestIsAns += 1;
+      }
+    }
+    return uniqueLongestIsAns / items.length;
+  };
+
+  const dokkaiQs = DOKKAI_PASSAGES.flatMap((p) => p.qs);
+  const dokkaiShare = measureUniqueLongestShare(dokkaiQs);
+  assert.ok(
+    dokkaiShare >= 0.1 && dokkaiShare <= 0.35,
+    `DOKKAI_PASSAGES unique-longest-is-answer share ${(dokkaiShare * 100).toFixed(1)}% outside 10%..35%`
+  );
+
+  const listeningShare = measureUniqueLongestShare(LISTENING_QUESTIONS);
+  assert.ok(
+    listeningShare >= 0.1 && listeningShare <= 0.35,
+    `LISTENING_QUESTIONS unique-longest-is-answer share ${(listeningShare * 100).toFixed(1)}% outside 10%..35%`
+  );
+});
+
+test('sanitizeRubyHtml permits only bare ruby/rt/rp tags and escapes dangerous HTML/attributes', () => {
+  assert.equal(
+    sanitizeRubyHtml('<ruby>漢字<rt>かんじ</rt></ruby>'),
+    '<ruby>漢字<rt>かんじ</rt></ruby>'
+  );
+  assert.equal(
+    sanitizeRubyHtml('<RUBY>漢字<RP>(</RP><RT>かんじ</RT><RP>)</RP></RUBY>'),
+    '<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>'
+  );
+  const xss1 = sanitizeRubyHtml('<script>alert(1)</script><ruby>漢<rt>かん</rt></ruby>');
+  assert.ok(!xss1.includes('<script>'));
+  assert.ok(xss1.includes('&lt;script&gt;'));
+  assert.ok(xss1.includes('<ruby>漢<rt>かん</rt></ruby>'));
+
+  const xss2 = sanitizeRubyHtml('<ruby onclick="alert(1)">漢</ruby><img src=x onerror=alert(1)>');
+  assert.ok(!xss2.includes('<ruby onclick'));
+  assert.ok(!xss2.includes('<img'));
+  assert.ok(xss2.includes('&lt;img'));
 });

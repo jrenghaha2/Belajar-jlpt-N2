@@ -45,7 +45,30 @@ export function useFirebaseSync({
   const hydratedUidRef = useRef<string | null>(null);
   const cloudDocExistsRef = useRef<boolean>(false);
   const lastPushedSigRef = useRef<string>('');
+  const lastSyncedProfileSigRef = useRef<string>('');
+  const payloadWarnedRef = useRef<boolean>(false);
   const suppressNextPushRef = useRef<boolean>(false);
+
+  const warnIfPayloadConstrained = useCallback(
+    (res: {byteSize: number; truncatedFields: string[]; nearLimit: boolean}) => {
+      if (payloadWarnedRef.current) return;
+      if (!res.nearLimit && res.truncatedFields.length === 0) return;
+      payloadWarnedRef.current = true;
+      const kb = Math.round(res.byteSize / 1024);
+      const parts: string[] = [];
+      if (res.nearLimit) {
+        parts.push(`ukuran data cloud mendekati batas 1 MB (${kb} KB)`);
+      }
+      if (res.truncatedFields.length > 0) {
+        parts.push(`sebagian riwayat dibatasi untuk cloud (${res.truncatedFields.join(', ')})`);
+      }
+      notifyRef.current(
+        `Peringatan Sync Cloud: ${parts.join(' & ')}. Disarankan rutin ekspor Backup JSON lokal.`,
+        'info'
+      );
+    },
+    []
+  );
 
   // Lazily attach Firebase Auth listener ONLY once cloud SDK is activated
   useEffect(() => {
@@ -69,6 +92,8 @@ export function useFirebaseSync({
             hydratedUidRef.current = null;
             cloudDocExistsRef.current = false;
             lastPushedSigRef.current = '';
+            lastSyncedProfileSigRef.current = '';
+            payloadWarnedRef.current = false;
             setSyncStatus('idle');
             setSyncError(null);
           }
@@ -105,6 +130,7 @@ export function useFirebaseSync({
 
         // 1. Ensure parent /users/{uid} exists before accessing /progress/main (Master Gate)
         await ensureUserProfileDoc(user, effectiveProfile);
+        lastSyncedProfileSigRef.current = JSON.stringify(effectiveProfile);
         if (cancelled) return;
 
         // 2. Pull existing cloud progress
@@ -127,8 +153,9 @@ export function useFirebaseSync({
         applySyncedRef.current(merged);
 
         // 3. Push merged state so both local & cloud hold the complete combined progress
-        await pushCloudProgress(user.uid, merged, cloudDocExistsRef.current);
+        const pushRes = await pushCloudProgress(user.uid, merged, cloudDocExistsRef.current);
         if (cancelled) return;
+        warnIfPayloadConstrained(pushRes);
 
         cloudDocExistsRef.current = true;
         hydratedUidRef.current = user.uid;
@@ -195,8 +222,17 @@ export function useFirebaseSync({
       setSyncStatus('syncing');
       setSyncError(null);
       try {
-        await ensureUserProfileDoc(user, stateRef.current.profile);
-        await pushCloudProgress(user.uid, stateRef.current, cloudDocExistsRef.current);
+        const currentProfileSig = JSON.stringify(stateRef.current.profile);
+        if (currentProfileSig !== lastSyncedProfileSigRef.current) {
+          await ensureUserProfileDoc(user, stateRef.current.profile);
+          lastSyncedProfileSigRef.current = currentProfileSig;
+        }
+        const pushRes = await pushCloudProgress(
+          user.uid,
+          stateRef.current,
+          cloudDocExistsRef.current
+        );
+        warnIfPayloadConstrained(pushRes);
         cloudDocExistsRef.current = true;
         lastPushedSigRef.current = JSON.stringify(stateRef.current);
         setLastSyncedAt(new Date().toISOString());
@@ -209,7 +245,7 @@ export function useFirebaseSync({
     }, 1200);
 
     return () => window.clearTimeout(timer);
-  }, [authReady, user, state]);
+  }, [authReady, user, state, warnIfPayloadConstrained]);
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -262,7 +298,11 @@ export function useFirebaseSync({
     setSyncStatus('syncing');
     setSyncError(null);
     try {
-      await ensureUserProfileDoc(user, stateRef.current.profile);
+      const currentProfileSig = JSON.stringify(stateRef.current.profile);
+      if (currentProfileSig !== lastSyncedProfileSigRef.current) {
+        await ensureUserProfileDoc(user, stateRef.current.profile);
+        lastSyncedProfileSigRef.current = currentProfileSig;
+      }
       const pulled = await pullCloudProgress(user.uid);
       const merged =
         pulled.exists && pulled.state
@@ -270,7 +310,8 @@ export function useFirebaseSync({
           : stateRef.current;
       suppressNextPushRef.current = true;
       applySyncedRef.current(merged);
-      await pushCloudProgress(user.uid, merged, pulled.exists);
+      const pushRes = await pushCloudProgress(user.uid, merged, pulled.exists);
+      warnIfPayloadConstrained(pushRes);
       cloudDocExistsRef.current = true;
       lastPushedSigRef.current = JSON.stringify(merged);
       setLastSyncedAt(new Date().toISOString());
@@ -282,7 +323,7 @@ export function useFirebaseSync({
       setSyncStatus('error');
       notifyRef.current('Gagal sinkronisasi ke cloud. Coba beberapa saat lagi.', 'error');
     }
-  }, [user]);
+  }, [user, warnIfPayloadConstrained]);
 
   return {
     user,

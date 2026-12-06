@@ -1,4 +1,4 @@
-import React, {Suspense, lazy, useState} from 'react';
+import {Suspense, lazy, useState} from 'react';
 import type {LearnSubTab, MainTab, PracticeSubTab} from './types';
 import {useTheme} from './hooks/useTheme';
 import {useToast} from './hooks/useToast';
@@ -100,6 +100,8 @@ export default function App() {
 
   const {
     state,
+    corruptRecovery,
+    dismissAndResetCorrupt,
     applySyncedState,
     rateSrsCard,
     toggleSuspendSrsCard,
@@ -186,6 +188,60 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-6xl px-4 py-5">
+        {corruptRecovery && (
+          <div
+            role="alert"
+            className="mb-4 rounded-2xl border border-amber-300 bg-amber-50/95 p-4 text-sm text-amber-950 shadow-sm dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-100"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="space-y-1">
+                <p className="font-bold">Data lokal tidak terbaca — otomatis diamankan</p>
+                <p className="text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                  Data tersimpan sebelumnya rusak ({corruptRecovery.error}). Salinan mentah telah
+                  dikarantina di browser pada kunci{' '}
+                  <code className="rounded bg-amber-200/70 px-1 py-0.5 font-mono text-[11px] dark:bg-amber-900/80">
+                    {corruptRecovery.backupKey}
+                  </code>{' '}
+                  dan penyimpanan otomatis dijeda agar tidak menimpa data lamamu.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const blob = new Blob([corruptRecovery.raw], {
+                      type: 'application/json;charset=utf-8',
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${corruptRecovery.backupKey}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-100"
+                >
+                  Unduh Data Korup (.json)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBackupOpen(true)}
+                  className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-700"
+                >
+                  Pulihkan dari Backup
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissAndResetCorrupt}
+                  className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200"
+                >
+                  Mulai Baru (Reset)
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'home' && (
           <HomeView
             state={state}

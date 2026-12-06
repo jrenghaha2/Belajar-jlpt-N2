@@ -1,16 +1,21 @@
-import React, {useCallback, useMemo, useState} from 'react';
+import {useCallback, useMemo, useState} from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Circle,
+  Eye,
   Filter,
   RotateCcw,
   Shuffle,
   StickyNote,
   Volume2,
+  X,
 } from 'lucide-react';
 import type {AppState, Difficulty, JlptLevel, VocabTopic} from '../types';
 import {BUNPOU_LIST, KANJI_VOCAB, KONTRAS_GROUPS, KOTOBA_LIST} from '../data';
@@ -568,6 +573,8 @@ export function VocabListView({
   );
 }
 
+type BunpouStatusFilter = 'ALL' | 'learned' | 'unlearned';
+
 export function BunpouView({
   state,
   onToggleLearned,
@@ -578,13 +585,23 @@ export function BunpouView({
   onSetCardNote?: (id: string, note: string) => void;
 }) {
   const [lv, setLv] = useState<'ALL' | JlptLevel>('ALL');
+  const [statusFilter, setStatusFilter] = useState<BunpouStatusFilter>('ALL');
   const [search, setSearch] = useState('');
+  const [shuffleOn, setShuffleOn] = useState(false);
+  const [shuffleSeed, setShuffleSeed] = useState(0);
   const [openId, setOpenId] = useState<string | null>(BUNPOU_LIST[0]?.id || null);
+
+  // Interactive active-recall Review mode for learned (or currently filtered) Bunpou
+  const [reviewMode, setReviewMode] = useState(false);
+  const [reviewIdx, setReviewIdx] = useState(0);
+  const [reviewRevealed, setReviewRevealed] = useState(false);
 
   const n2Count = useMemo(() => BUNPOU_LIST.filter((b) => b.lv === 'N2').length, []);
   const n3Count = BUNPOU_LIST.length - n2Count;
 
-  const filtered = useMemo(() => {
+  const learnedSet = useMemo(() => new Set(state.learnedBunpou), [state.learnedBunpou]);
+
+  const baseMatches = useMemo(() => {
     const q = search.trim().toLowerCase();
     return BUNPOU_LIST.filter((b) => {
       if (lv !== 'ALL' && b.lv !== lv) return false;
@@ -600,157 +617,565 @@ export function BunpouView({
     });
   }, [lv, search, state.cardNotes]);
 
+  const statusCounts = useMemo(() => {
+    let learned = 0;
+    for (const b of baseMatches) {
+      if (learnedSet.has(b.id)) learned += 1;
+    }
+    return {
+      all: baseMatches.length,
+      learned,
+      unlearned: baseMatches.length - learned,
+    };
+  }, [baseMatches, learnedSet]);
+
+  const filtered = useMemo(() => {
+    let list = baseMatches;
+    if (statusFilter === 'learned') {
+      list = list.filter((b) => learnedSet.has(b.id));
+    } else if (statusFilter === 'unlearned') {
+      list = list.filter((b) => !learnedSet.has(b.id));
+    }
+    if (shuffleOn) {
+      void shuffleSeed;
+      return shuffleArray(list);
+    }
+    return list;
+  }, [baseMatches, statusFilter, learnedSet, shuffleOn, shuffleSeed]);
+
+  const safeReviewIdx = filtered.length > 0 ? Math.min(reviewIdx, filtered.length - 1) : 0;
+  const reviewItem = reviewMode ? filtered[safeReviewIdx] || null : null;
+
+  const startLearnedReview = () => {
+    setStatusFilter('learned');
+    setReviewMode(true);
+    setReviewIdx(0);
+    setReviewRevealed(false);
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Pola Bunpou JLPT ({BUNPOU_LIST.length} Pola · {n2Count} N2 · {n3Count} N3)
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Sudah dipelajari: {state.learnedBunpou.length} / {BUNPOU_LIST.length} · Menampilkan {filtered.length} pola
-          </p>
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Pola Bunpou JLPT ({BUNPOU_LIST.length} Pola · {n2Count} N2 · {n3Count} N3)
+            </h2>
+            <p className="text-xs text-slate-500 tabular dark:text-slate-400">
+              Sudah dipelajari: {state.learnedBunpou.length} / {BUNPOU_LIST.length} · Menampilkan{' '}
+              {filtered.length} pola
+            </p>
+          </div>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setReviewIdx(0);
+                setReviewRevealed(false);
+              }}
+              placeholder="Cari pola, arti, atau catatan..."
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs sm:w-52 sm:flex-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <select
+              aria-label="Filter level bunpou"
+              value={lv}
+              onChange={(e) => {
+                setLv(e.target.value as 'ALL' | JlptLevel);
+                setReviewIdx(0);
+                setReviewRevealed(false);
+              }}
+              className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="ALL">Semua ({BUNPOU_LIST.length})</option>
+              <option value="N2">N2 ({n2Count})</option>
+              <option value="N3">N3 ({n3Count})</option>
+            </select>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari pola, arti, atau catatan..."
-            className="w-52 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          />
-          <select
-            aria-label="Filter level bunpou"
-            value={lv}
-            onChange={(e) => setLv(e.target.value as 'ALL' | JlptLevel)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+
+        {/* Status Filter & Review Mode Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filter status belajar bunpou"
           >
-            <option value="ALL">Semua ({BUNPOU_LIST.length})</option>
-            <option value="N2">N2 ({n2Count})</option>
-            <option value="N3">N3 ({n3Count})</option>
-          </select>
+            {(
+              [
+                {key: 'ALL' as const, label: 'Semua', count: statusCounts.all, icon: Filter},
+                {
+                  key: 'learned' as const,
+                  label: 'Sudah dipelajari',
+                  count: statusCounts.learned,
+                  icon: CheckCircle2,
+                },
+                {
+                  key: 'unlearned' as const,
+                  label: 'Belum dipelajari',
+                  count: statusCounts.unlearned,
+                  icon: Circle,
+                },
+              ]
+            ).map((tab) => {
+              const active = statusFilter === tab.key;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setStatusFilter(tab.key);
+                    setReviewIdx(0);
+                    setReviewRevealed(false);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? tab.key === 'learned'
+                        ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-200'
+                        : 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-600 dark:bg-sky-950/60 dark:text-sky-200'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span className="tabular">
+                    {tab.label} ({tab.count})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={shuffleOn}
+              onClick={() => {
+                setShuffleOn((s) => !s);
+                setShuffleSeed((n) => n + 1);
+                setReviewIdx(0);
+                setReviewRevealed(false);
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                shuffleOn
+                  ? 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-600 dark:bg-sky-950/60 dark:text-sky-200'
+                  : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              <span>Acak</span>
+            </button>
+
+            {reviewMode ? (
+              <button
+                type="button"
+                onClick={() => setReviewMode(false)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Tutup Review</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={statusCounts.learned === 0}
+                onClick={startLearnedReview}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span className="tabular">
+                  Review Dipelajari ({statusCounts.learned})
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="space-y-2.5">
-        {filtered.map((b) => {
-          const isOpen = openId === b.id;
-          const learned = state.learnedBunpou.includes(b.id);
-          return (
-            <div
-              key={b.id}
-              className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-            >
-              <button
-                type="button"
-                onClick={() => setOpenId(isOpen ? null : b.id)}
-                className="flex w-full items-center justify-between gap-3 p-4 text-left"
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-base font-bold leading-relaxed text-slate-900 dark:text-white">
-                      {b.pRuby ? (
-                        <RubyText html={b.pRuby} showFurigana={state.furigana.examples} />
-                      ) : (
-                        <span className="jp">{b.p}</span>
-                      )}
-                    </span>
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                      · {b.lv}
-                      {learned ? ' · ✓ Dipelajari' : ''}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-xs font-semibold text-sky-700 dark:text-sky-400">
-                    {b.m}
-                  </div>
-                </div>
-                {isOpen ? (
-                  <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+      {/* Interactive Active-Recall Review Mode */}
+      {reviewMode ? (
+        reviewItem ? (
+          <div className="mx-auto max-w-2xl rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-xs dark:border-emerald-800/60 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                <BookOpen className="h-4 w-4" />
+                <span>
+                  Mode Review Bunpou
+                  {lv !== 'ALL' ? ` · ${lv}` : ''}
+                  {statusFilter === 'learned'
+                    ? ' · Sudah Dipelajari'
+                    : statusFilter === 'unlearned'
+                      ? ' · Belum Dipelajari'
+                      : ''}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-xs text-slate-500 tabular dark:text-slate-400">
+                <span>
+                  Kartu {safeReviewIdx + 1} / {filtered.length}
+                </span>
+                {filtered.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShuffleOn(true);
+                      setShuffleSeed((n) => n + 1);
+                      setReviewIdx(0);
+                      setReviewRevealed(false);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Acak Ulang</span>
+                  </button>
                 )}
-              </button>
+              </div>
+            </div>
 
-              {isOpen && (
-                <div className="space-y-3 border-t border-slate-100 px-4 pt-3 pb-4 text-xs dark:border-slate-800">
-                  <p className="leading-relaxed text-slate-700 dark:text-slate-300">{b.d}</p>
-
-                  {b.setsu && (
-                    <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
-                      <span className="font-bold text-slate-800 dark:text-slate-200">Sambungan (接続): </span>
-                      <span className="jp text-slate-700 dark:text-slate-300">{b.setsu}</span>
-                    </div>
-                  )}
-
-                  <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-                    <div className="flex items-start justify-between gap-2">
-                      <RubyText
-                        html={b.ex}
-                        showFurigana={state.furigana.examples}
-                        className="text-sm text-slate-900 dark:text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => speakJapanese(b.ex)}
-                        className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        aria-label="Putar audio contoh bunpou"
-                      >
-                        <Volume2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <div className="mt-1 text-slate-600 dark:text-slate-400">{b.exi}</div>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    {b.nua && (
-                      <div className="rounded-lg bg-sky-50/70 p-2.5 dark:bg-sky-500/10">
-                        <div className="font-bold text-sky-900 dark:text-sky-300">Nuansa</div>
-                        <p className="mt-0.5 text-slate-700 dark:text-slate-300">{b.nua}</p>
-                      </div>
-                    )}
-                    {b.miss && (
-                      <div className="rounded-lg bg-rose-50/70 p-2.5 dark:bg-rose-500/10">
-                        <div className="font-bold text-rose-900 dark:text-rose-300">Kesalahan Umum</div>
-                        <p className="jp mt-0.5 text-slate-700 dark:text-slate-300">{b.miss}</p>
-                      </div>
-                    )}
-                    {b.simi && (
-                      <div className="rounded-lg bg-amber-50/70 p-2.5 dark:bg-amber-500/10">
-                        <div className="font-bold text-amber-900 dark:text-amber-300">Pola Mirip</div>
-                        <p className="jp mt-0.5 text-slate-700 dark:text-slate-300">{b.simi}</p>
-                      </div>
-                    )}
-                  </div>
-
-                  {onSetCardNote && (
-                    <InlineNoteEditor
-                      key={`${b.id}_${state.cardNotes[b.id] || ''}`}
-                      note={state.cardNotes[b.id] || ''}
-                      onSave={(val) => onSetCardNote(b.id, val)}
-                      label={b.p}
-                    />
-                  )}
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => onToggleLearned(b.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                        learned
-                          ? 'bg-emerald-600 text-white'
-                          : 'border border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>{learned ? 'Sudah Dipelajari' : 'Tandai Sudah Dipelajari'}</span>
-                    </button>
-                  </div>
+            {/* Front prompt */}
+            <div className="py-6 text-center">
+              <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                {reviewItem.lv}
+                {learnedSet.has(reviewItem.id) ? ' · ✓ Dipelajari' : ' · Belum Dipelajari'}
+              </span>
+              <div className="mt-3 text-2xl font-extrabold leading-relaxed text-slate-900 sm:text-3xl dark:text-white">
+                {reviewItem.pRuby ? (
+                  <RubyText html={reviewItem.pRuby} showFurigana={state.furigana.examples} />
+                ) : (
+                  <span lang="ja" className="jp">
+                    {reviewItem.p}
+                  </span>
+                )}
+              </div>
+              {!reviewRevealed && (
+                <div className="mt-5">
+                  <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+                    Coba ingat arti, sambungan (接続), dan contoh pemakaiannya terlebih dahulu.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setReviewRevealed(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-sky-700"
+                  >
+                    <Eye className="h-4 w-4" />
+                    <span>Tampilkan Arti &amp; Contoh</span>
+                  </button>
                 </div>
               )}
             </div>
-          );
-        })}
-      </div>
+
+            {/* Back reveal */}
+            {reviewRevealed && (
+              <div className="space-y-3 border-t border-slate-100 pt-4 text-xs dark:border-slate-800">
+                <div>
+                  <div className="text-base font-bold text-sky-700 dark:text-sky-400">
+                    {reviewItem.m}
+                  </div>
+                  <p className="mt-1 leading-relaxed text-slate-700 dark:text-slate-300">
+                    {reviewItem.d}
+                  </p>
+                </div>
+
+                {reviewItem.setsu && (
+                  <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      Sambungan (接続):{' '}
+                    </span>
+                    <span lang="ja" className="jp text-slate-700 dark:text-slate-300">
+                      {reviewItem.setsu}
+                    </span>
+                  </div>
+                )}
+
+                <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                  <div className="flex items-start justify-between gap-2">
+                    <RubyText
+                      html={reviewItem.ex}
+                      showFurigana={state.furigana.examples}
+                      className="text-sm text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => speakJapanese(reviewItem.ex)}
+                      className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      aria-label="Putar audio contoh bunpou"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="mt-1 text-slate-600 dark:text-slate-400">{reviewItem.exi}</div>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {reviewItem.nua && (
+                    <div className="rounded-lg bg-sky-50/70 p-2.5 dark:bg-sky-500/10">
+                      <div className="font-bold text-sky-900 dark:text-sky-300">Nuansa</div>
+                      <p className="mt-0.5 text-slate-700 dark:text-slate-300">{reviewItem.nua}</p>
+                    </div>
+                  )}
+                  {reviewItem.miss && (
+                    <div className="rounded-lg bg-rose-50/70 p-2.5 dark:bg-rose-500/10">
+                      <div className="font-bold text-rose-900 dark:text-rose-300">
+                        Kesalahan Umum
+                      </div>
+                      <p lang="ja" className="jp mt-0.5 text-slate-700 dark:text-slate-300">
+                        {reviewItem.miss}
+                      </p>
+                    </div>
+                  )}
+                  {reviewItem.simi && (
+                    <div className="rounded-lg bg-amber-50/70 p-2.5 dark:bg-amber-500/10">
+                      <div className="font-bold text-amber-900 dark:text-amber-300">Pola Mirip</div>
+                      <p lang="ja" className="jp mt-0.5 text-slate-700 dark:text-slate-300">
+                        {reviewItem.simi}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {onSetCardNote && (
+                  <InlineNoteEditor
+                    key={`review_${reviewItem.id}_${state.cardNotes[reviewItem.id] || ''}`}
+                    note={state.cardNotes[reviewItem.id] || ''}
+                    onSave={(val) => onSetCardNote(reviewItem.id, val)}
+                    label={reviewItem.p}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Review Controls */}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleLearned(reviewItem.id);
+                  if (statusFilter === 'learned' && safeReviewIdx >= filtered.length - 1) {
+                    setReviewIdx(Math.max(0, filtered.length - 2));
+                  }
+                  setReviewRevealed(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  learnedSet.has(reviewItem.id)
+                    ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                }`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>
+                  {learnedSet.has(reviewItem.id)
+                    ? 'Lupa · Hapus dari Dipelajari'
+                    : 'Tandai Sudah Dipelajari'}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={filtered.length <= 1}
+                  onClick={() => {
+                    setReviewIdx((i) => (i - 1 + filtered.length) % filtered.length);
+                    setReviewRevealed(false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  <span>Sebelumnya</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={filtered.length <= 1}
+                  onClick={() => {
+                    setReviewIdx((i) => (i + 1) % filtered.length);
+                    setReviewRevealed(false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-600 dark:hover:bg-sky-500"
+                >
+                  <span>Berikutnya</span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+              Tidak ada pola Bunpou untuk direview pada filter ini.
+            </p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Coba ganti level (Semua / N2 / N3) atau tandai pola baru sebagai Sudah Dipelajari.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setReviewMode(false);
+                setStatusFilter('ALL');
+              }}
+              className="mt-4 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+            >
+              Kembali ke Daftar Bunpou
+            </button>
+          </div>
+        )
+      ) : filtered.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+            {statusFilter === 'learned'
+              ? `Belum ada pola Bunpou${lv !== 'ALL' ? ` ${lv}` : ''} yang ditandai sudah dipelajari.`
+              : 'Tidak ada pola Bunpou yang cocok dengan filter ini.'}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {statusFilter === 'learned'
+              ? 'Buka salah satu pola lalu ketuk "Tandai Sudah Dipelajari" agar masuk daftar review.'
+              : 'Coba ubah kata kunci pencarian atau filter level/status.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter('ALL');
+              setSearch('');
+            }}
+            className="mt-4 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+          >
+            Tampilkan Semua Pola
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {filtered.map((b) => {
+            const isOpen = openId === b.id;
+            const learned = learnedSet.has(b.id);
+            return (
+              <div
+                key={b.id}
+                className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpenId(isOpen ? null : b.id)}
+                  className="flex w-full items-center justify-between gap-3 p-4 text-left"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-base font-bold leading-relaxed text-slate-900 dark:text-white">
+                        {b.pRuby ? (
+                          <RubyText html={b.pRuby} showFurigana={state.furigana.examples} />
+                        ) : (
+                          <span lang="ja" className="jp">
+                            {b.p}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        · {b.lv}
+                        {learned ? ' · ✓ Dipelajari' : ''}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs font-semibold text-sky-700 dark:text-sky-400">
+                      {b.m}
+                    </div>
+                  </div>
+                  {isOpen ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                  )}
+                </button>
+
+                {isOpen && (
+                  <div className="space-y-3 border-t border-slate-100 px-4 pt-3 pb-4 text-xs dark:border-slate-800">
+                    <p className="leading-relaxed text-slate-700 dark:text-slate-300">{b.d}</p>
+
+                    {b.setsu && (
+                      <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          Sambungan (接続):{' '}
+                        </span>
+                        <span lang="ja" className="jp text-slate-700 dark:text-slate-300">
+                          {b.setsu}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                      <div className="flex items-start justify-between gap-2">
+                        <RubyText
+                          html={b.ex}
+                          showFurigana={state.furigana.examples}
+                          className="text-sm text-slate-900 dark:text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => speakJapanese(b.ex)}
+                          className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          aria-label="Putar audio contoh bunpou"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="mt-1 text-slate-600 dark:text-slate-400">{b.exi}</div>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {b.nua && (
+                        <div className="rounded-lg bg-sky-50/70 p-2.5 dark:bg-sky-500/10">
+                          <div className="font-bold text-sky-900 dark:text-sky-300">Nuansa</div>
+                          <p className="mt-0.5 text-slate-700 dark:text-slate-300">{b.nua}</p>
+                        </div>
+                      )}
+                      {b.miss && (
+                        <div className="rounded-lg bg-rose-50/70 p-2.5 dark:bg-rose-500/10">
+                          <div className="font-bold text-rose-900 dark:text-rose-300">
+                            Kesalahan Umum
+                          </div>
+                          <p lang="ja" className="jp mt-0.5 text-slate-700 dark:text-slate-300">
+                            {b.miss}
+                          </p>
+                        </div>
+                      )}
+                      {b.simi && (
+                        <div className="rounded-lg bg-amber-50/70 p-2.5 dark:bg-amber-500/10">
+                          <div className="font-bold text-amber-900 dark:text-amber-300">
+                            Pola Mirip
+                          </div>
+                          <p lang="ja" className="jp mt-0.5 text-slate-700 dark:text-slate-300">
+                            {b.simi}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {onSetCardNote && (
+                      <InlineNoteEditor
+                        key={`${b.id}_${state.cardNotes[b.id] || ''}`}
+                        note={state.cardNotes[b.id] || ''}
+                        onSave={(val) => onSetCardNote(b.id, val)}
+                        label={b.p}
+                      />
+                    )}
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onToggleLearned(b.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                          learned
+                            ? 'bg-emerald-600 text-white'
+                            : 'border border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{learned ? 'Sudah Dipelajari' : 'Tandai Sudah Dipelajari'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -427,7 +427,7 @@ const EXTRA_KANJI_VOCAB_RAW: RawKanjiVocab[] = [
   ['画期的', 'かっきてき', 'terobosan bersejarah/revolusioner', '画期的な治療法が医学界で注目された。', 'Metode pengobatan terobosan menarik perhatian dunia medis.', 'hard'],
   ['圧倒的', 'あっとうてき', 'sangat dominan telak', '圧倒的な実力差で優勝を果たした。', 'Meraih juara dengan selisih kemampuan yang sangat telak.', 'medium'],
   ['本質的', 'ほんしつてき', 'mendasar, hakiki', '表面的な対策ではなく本質的な解決が必要だ。', 'Dibutuhkan solusi mendasar, bukan sekadar penanganan permukaan.', 'medium'],
-  ['客観的', 'きゃっかてき', 'objektif', '感情を挟まず客観的に事実を分析する。', 'Menganalisis fakta secara objektif tanpa melibatkan emosi.', 'easy'],
+  ['客観的', 'きゃっかんてき', 'objektif', '感情を挟まず客観的に事実を分析する。', 'Menganalisis fakta secara objektif tanpa melibatkan emosi.', 'easy'],
   ['主観的', 'しゅかんてき', 'subjektif', '主観的な意見と事実を切り分けて書く。', 'Menulis dengan memisahkan opini subjektif dan fakta.', 'medium'],
   ['抽象的', 'ちゅうしょうてき', 'abstrak', '説明が抽象的すぎて具体例がほしい。', 'Penjelasannya terlalu abstrak, perlu contoh konkret.', 'medium'],
   ['具体的', 'ぐたいてき', 'konkret, nyata spesifik', '目標は具体的な数字で設定するとよい。', 'Target sebaiknya ditetapkan dengan angka konkret.', 'easy'],
@@ -445,7 +445,7 @@ const EXTRA_KANJI_VOCAB_RAW: RawKanjiVocab[] = [
   ['総合的', 'そうごうてき', 'menyeluruh, komprehensif', '複数の要素を総合的に判断して決定した。', 'Memutuskan dengan menilai berbagai faktor secara menyeluruh.', 'medium'],
   ['抜本的', 'ばっぽんてき', 'radikal mendasar dari akar', '抜本的な構造改革が求められている。', 'Dibutuhkan reformasi struktur mendasar dari akarnya.', 'hard'],
   ['飛躍的', 'ひやくてき', 'melonjak pesat sekali', '通信速度が飛躍的に向上した。', 'Kecepatan komunikasi meningkat pesat sekali.', 'hard'],
-  ['勃つ', 'たつ', 'bangkit tiba-tiba, berdiri tegak (fisiologis/literer)', '静かだった場に新たな機運が勃つ瞬間を感じた。', 'Merasakan momen ketika momentum baru bangkit tiba-tiba di situasi yang tenang.', 'hard'],
+  ['勃つ', 'たつ', 'tegak/bangkit mendadak (khusus; di N2 utamakan 勃発・勃興)', '辞書で「勃つ」の意味と「勃発・勃興」の用法を区別して覚える。', 'Mempelajari perbedaan arti 「勃つ」 dan pemakaian kata majemuk 「勃発・勃興」 di kamus.', 'hard'],
   ['勃発', 'ぼっぱつ', 'meletus tiba-tiba (konflik/insiden)', '予期せぬ紛争が勃発し、市場が混乱した。', 'Konflik tak terduga meletus tiba-tiba sehingga pasar menjadi kacau.', 'hard'],
 ];
 

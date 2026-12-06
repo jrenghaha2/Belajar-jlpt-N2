@@ -39,13 +39,16 @@ service cloud.firestore {
     function isStringListBounded(val, maxItems) {
       return val is list &&
         val.size() <= maxItems &&
-        (val.size() == 0 || val[0] is string);
+        (val.size() == 0 || (
+          isStringBounded(val[0], 1, 128) &&
+          isStringBounded(val[val.size() - 1], 1, 128)
+        ));
     }
 
     function isMapListBounded(val, maxItems) {
       return val is list &&
         val.size() <= maxItems &&
-        (val.size() == 0 || val[0] is map);
+        (val.size() == 0 || (val[0] is map && val[val.size() - 1] is map));
     }
 
     function hasParentUser(userId) {
@@ -124,7 +127,13 @@ service cloud.firestore {
         data.examGoal is map && data.examGoal.size() <= 10 &&
         data.reminder is map && data.reminder.size() <= 10 &&
         data.furigana is map && data.furigana.size() <= 10 &&
-        data.profile is map && data.profile.size() <= 10 &&
+        data.profile is map &&
+        data.profile.size() <= 10 &&
+        'displayName' in data.profile &&
+        'avatarColor' in data.profile &&
+        isStringBounded(data.profile.displayName, 1, 60) &&
+        isStringBounded(data.profile.avatarColor, 7, 20) &&
+        data.profile.avatarColor.matches('^#[0-9a-fA-F]{6}$') &&
         data.records is map && data.records.size() <= 10 &&
         (!('syncMeta' in data) || isValidSyncMeta(data.syncMeta)) &&
         data.createdAt is timestamp &&

@@ -29,27 +29,62 @@ import {
   type MistakeInput,
 } from '../utils/mistakes';
 
+export interface CorruptRecoveryInfo {
+  backupKey: string;
+  raw: string;
+  error: string;
+}
+
 export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'error') => void) {
-  const [state, setState] = useState<AppState>(() => {
-    const loaded = loadAppState();
-    return loaded.state;
+  const initialLoadRef = useRef<ReturnType<typeof loadAppState> | null>(null);
+  if (initialLoadRef.current === null) {
+    initialLoadRef.current = loadAppState();
+  }
+
+  const [state, setState] = useState<AppState>(() => initialLoadRef.current!.state);
+  const [corruptRecovery, setCorruptRecovery] = useState<CorruptRecoveryInfo | null>(() => {
+    const loaded = initialLoadRef.current!;
+    if (loaded.corruptBackupKey && loaded.corruptRaw !== undefined) {
+      return {
+        backupKey: loaded.corruptBackupKey,
+        raw: loaded.corruptRaw,
+        error: loaded.error || 'Format data lokal rusak (JSON tidak valid).',
+      };
+    }
+    return null;
   });
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const corruptRecoveryRef = useRef(corruptRecovery);
+  corruptRecoveryRef.current = corruptRecovery;
 
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
 
-  // Persist helper with read-back verification and rollback
+  // Persist helper with read-back verification and rollback — strictly pure outside React setState updater
   const commit = useCallback((updater: (prev: AppState) => AppState, onSavedMsg?: string) => {
-    setState((prev) => {
-      const next = updater(prev);
-      const res = saveAppStateVerified(next);
-      if (!res.ok) {
-        notifyRef.current(res.error || 'Gagal menyimpan perubahan ke penyimpanan lokal.', 'error');
-        return prev;
-      }
-      if (onSavedMsg) notifyRef.current(onSavedMsg, 'success');
-      return next;
-    });
+    const prev = stateRef.current;
+    const next = updater(prev);
+    if (corruptRecoveryRef.current) {
+      // Hold changes in memory only so quarantined corrupt storage is never silently clobbered
+      stateRef.current = next;
+      setState(next);
+      notifyRef.current(
+        'Mode pemulihan data aktif: perubahan belum menimpa data lokal. Pilih Pulihkan Backup atau Mulai Baru.',
+        'info'
+      );
+      return;
+    }
+    const res = saveAppStateVerified(next);
+    if (!res.ok) {
+      notifyRef.current(res.error || 'Gagal menyimpan perubahan ke penyimpanan lokal.', 'error');
+      return;
+    }
+    stateRef.current = next;
+    setState(next);
+    if (onSavedMsg) notifyRef.current(onSavedMsg, 'success');
   }, []);
 
   // Study Reminder check every 60 seconds when enabled
@@ -470,6 +505,10 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
 
   const restoreBackup = useCallback(
     (rawJson: unknown, mode: 'merge' | 'replace') => {
+      if (corruptRecoveryRef.current) {
+        corruptRecoveryRef.current = null;
+        setCorruptRecovery(null);
+      }
       commit(
         (prev) =>
           mode === 'merge' ? mergeAppStates(prev, rawJson) : validateAndNormalizeState(rawJson),
@@ -765,16 +804,44 @@ export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'e
 
   const applySyncedState = useCallback((next: AppState) => {
     const normalized = validateAndNormalizeState(next);
+    if (corruptRecoveryRef.current) {
+      corruptRecoveryRef.current = null;
+      setCorruptRecovery(null);
+    }
     saveAppStateVerified(normalized);
+    stateRef.current = normalized;
     setState(normalized);
   }, []);
 
+  const dismissAndResetCorrupt = useCallback(() => {
+    const fresh = createDefaultState();
+    corruptRecoveryRef.current = null;
+    setCorruptRecovery(null);
+    const res = saveAppStateVerified(fresh);
+    if (!res.ok) {
+      notifyRef.current(res.error || 'Gagal mereset penyimpanan lokal.', 'error');
+      return;
+    }
+    stateRef.current = fresh;
+    setState(fresh);
+    notifyRef.current(
+      'Penyimpanan lokal dimulai ulang. Salinan korup tetap diamankan di browser jika dibutuhkan.',
+      'success'
+    );
+  }, []);
+
   const resetProgress = useCallback(() => {
+    if (corruptRecoveryRef.current) {
+      corruptRecoveryRef.current = null;
+      setCorruptRecovery(null);
+    }
     commit(() => createDefaultState(), 'Semua progres berhasil direset.');
   }, [commit]);
 
   return {
     state,
+    corruptRecovery,
+    dismissAndResetCorrupt,
     applySyncedState,
     rateSrsCard,
     toggleSuspendSrsCard,

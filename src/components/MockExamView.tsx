@@ -1,14 +1,16 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {AlertTriangle, CheckCircle2, Clock, Headphones, Play, ShieldAlert, Square, Trophy} from 'lucide-react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {AlertTriangle, CheckCircle2, Clock, Headphones, Info, Play, ShieldAlert, Square, Trophy} from 'lucide-react';
 import {DIAGNOSTIC_BANK, DOKKAI_PASSAGES, LISTENING_QUESTIONS} from '../data';
 import type {AppState, DiagnosticQuestion, DokkaiPassage, ListeningQuestion, MockExamRecord} from '../types';
 import {calculateJlptScore, calculateWrittenMockScore} from '../utils/jlptScoring';
 import type {MistakeInput} from '../utils/mistakes';
+import {stripRubyHtml} from '../utils/ruby';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
 import {playListeningAudio, speakDialogue, stopSpeaking} from '../utils/tts';
 import {RubyText} from './ShellComponents';
 
 type MockStage = 'intro' | 'sec1' | 'sec2' | 'sec3' | 'result';
+type MockScale = 'full_length' | 'mini';
 
 interface ShuffledDiag extends DiagnosticQuestion {
   shuffled: ReturnType<typeof shuffleOptions>;
@@ -23,10 +25,17 @@ interface ShuffledListening extends ListeningQuestion {
   shuffled: ReturnType<typeof shuffleOptions>;
 }
 
-const SECTION_TIMERS: Record<'sec1' | 'sec2' | 'sec3', number> = {
-  sec1: 15 * 60, // 15 min Language Knowledge (15 items)
-  sec2: 18 * 60, // 18 min Reading (3 passages)
-  sec3: 22 * 60, // 22 min Listening (14 items across all 4 official JLPT types)
+const SECTION_TIMERS_BY_SCALE: Record<MockScale, Record<'sec1' | 'sec2' | 'sec3', number>> = {
+  full_length: {
+    sec1: 40 * 60, // 40 min Language Knowledge (40 items)
+    sec2: 35 * 60, // 35 min Reading (6 passages, 10-13 questions)
+    sec3: 36 * 60, // 36 min Listening (24 items across all 4 JLPT types)
+  },
+  mini: {
+    sec1: 15 * 60, // 15 min Language Knowledge (15 items)
+    sec2: 18 * 60, // 18 min Reading (3 passages)
+    sec3: 22 * 60, // 22 min Listening (14 items)
+  },
 };
 
 export function MockExamView({
@@ -38,6 +47,7 @@ export function MockExamView({
   onFinishMock: (record: MockExamRecord, wrongCardIds: string[]) => void;
   onAddMistakes?: (items: MistakeInput[]) => void;
 }) {
+  const [examScale, setExamScale] = useState<MockScale>('full_length');
   const [examMode, setExamMode] = useState<'written' | 'full'>('written');
   const [stage, setStage] = useState<MockStage>('intro');
   const [sec1Items, setSec1Items] = useState<ShuffledDiag[]>([]);
@@ -56,9 +66,11 @@ export function MockExamView({
     record: MockExamRecord;
     breakdown: ReturnType<typeof calculateJlptScore> & {maxTotal?: number};
     wrongIds: string[];
+    scale: MockScale;
   } | null>(null);
 
   const cancelAudioRef = useRef<(() => void) | null>(null);
+  const timerExpireHandlerRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     return () => {
@@ -67,39 +79,55 @@ export function MockExamView({
     };
   }, []);
 
-  // Independent section countdown timer
-  useEffect(() => {
-    if (stage !== 'sec1' && stage !== 'sec2' && stage !== 'sec3') return;
-    if (secondsLeft <= 0) {
-      if (stage === 'sec1') startSection('sec2');
-      else if (stage === 'sec2') {
-        if (examMode === 'written') finishExam();
-        else startSection('sec3');
-      } else finishExam();
-      return;
-    }
-    const t = window.setInterval(() => {
-      setSecondsLeft((s) => Math.max(0, s - 1));
-    }, 1000);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, secondsLeft, examMode]);
+  const activeTimers = SECTION_TIMERS_BY_SCALE[examScale];
 
   const startExam = () => {
     const seed = Date.now();
+    const isFullLength = examScale === 'full_length';
+    const langCount = isFullLength ? 40 : 15;
     const n2Lang = shuffleArray(
       DIAGNOSTIC_BANK.filter((q) => q.lv === state.examGoal.targetLevel)
-    ).slice(0, 15);
+    ).slice(0, langCount);
     const s1: ShuffledDiag[] = n2Lang.map((q, i) => ({
       ...q,
       shuffled: shuffleOptions(q.opts, q.a, `mock_s1_${seed}_${i}`),
     }));
 
-    // Pick 3 diverse Dokkai passages (Pendek + Menengah/Panjang + Perbandingan/Informasi)
-    const p1 = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Pendek'))[0];
-    const p2 = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Menengah' || p.lv === 'Panjang'))[0];
-    const p3 = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Perbandingan' || p.lv === 'Informasi'))[0];
-    const s2: ShuffledDokkai[] = [p1, p2, p3].filter(Boolean).map((passage, pIdx) => ({
+    // Pick diverse Dokkai passages: 6 passages (>=10 qs) in Penuh mode, 3 passages in Mini mode
+    const shortPool = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Pendek'));
+    const midPool = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Menengah'));
+    const longPool = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Panjang'));
+    const cmpPool = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Perbandingan'));
+    const infoPool = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Informasi'));
+
+    let pickedPassages: DokkaiPassage[];
+    if (isFullLength) {
+      // Ensure >= 10 reading questions across all 5 JLPT N2 reading formats
+      pickedPassages = [
+        shortPool[0],
+        midPool[0],
+        midPool[1],
+        longPool[0],
+        longPool[1],
+        cmpPool[0],
+        infoPool[0],
+      ].filter(Boolean);
+      let totalQs = pickedPassages.reduce((sum, p) => sum + p.qs.length, 0);
+      const extras = [...shortPool.slice(1), ...midPool.slice(2), ...cmpPool.slice(1), ...infoPool.slice(1)];
+      for (const extra of extras) {
+        if (totalQs >= 11) break;
+        pickedPassages.push(extra);
+        totalQs += extra.qs.length;
+      }
+    } else {
+      pickedPassages = [
+        shortPool[0],
+        shuffleArray([...midPool, ...longPool])[0],
+        shuffleArray([...cmpPool, ...infoPool])[0],
+      ].filter(Boolean);
+    }
+
+    const s2: ShuffledDokkai[] = pickedPassages.map((passage, pIdx) => ({
       passage,
       qs: passage.qs.map((q, qIdx) => ({
         ...q,
@@ -107,13 +135,20 @@ export function MockExamView({
       })),
     }));
 
-    // Pick 14 Listening items covering all 4 official JLPT types (4 kadai + 4 point + 3 gaiyou + 3 sokuji)
-    const s3Pool = [
-      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'kadai')).slice(0, 4),
-      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'point')).slice(0, 4),
-      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'gaiyou')).slice(0, 3),
-      ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'sokuji')).slice(0, 3),
-    ];
+    // Listening: 24 items (6 per section) in Penuh mode, 14 items in Mini mode
+    const s3Pool = isFullLength
+      ? [
+          ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'kadai')).slice(0, 6),
+          ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'point')).slice(0, 6),
+          ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'gaiyou')).slice(0, 6),
+          ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'sokuji')).slice(0, 6),
+        ]
+      : [
+          ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'kadai')).slice(0, 4),
+          ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'point')).slice(0, 4),
+          ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'gaiyou')).slice(0, 3),
+          ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'sokuji')).slice(0, 3),
+        ];
     const s3: ShuffledListening[] = s3Pool.map((item, i) => ({
       ...item,
       shuffled: shuffleOptions(item.opts, item.a, `mock_s3_${seed}_${i}`),
@@ -128,7 +163,7 @@ export function MockExamView({
     setSec3Plays({});
     setResultSummary(null);
     setStartedAt(Date.now());
-    setSecondsLeft(SECTION_TIMERS.sec1);
+    setSecondsLeft(activeTimers.sec1);
     setStage('sec1');
   };
 
@@ -136,7 +171,7 @@ export function MockExamView({
     cancelAudioRef.current?.();
     stopSpeaking();
     setPlayingId(null);
-    setSecondsLeft(SECTION_TIMERS[next]);
+    setSecondsLeft(activeTimers[next]);
     setStage(next);
   };
 
@@ -168,7 +203,6 @@ export function MockExamView({
       }
     }
 
-    const stripHtml = (s: string) => s.replace(/<rt>.*?<\/rt>/g, '').replace(/<[^>]+>/g, '');
     let s2Correct = 0;
     let s2Total = 0;
     for (const block of sec2Items) {
@@ -183,11 +217,11 @@ export function MockExamView({
             id: `mock_s2_${key}`,
             source: 'mock',
             categoryLabel: `Mock 読解 · ${block.passage.title}`,
-            prompt: stripHtml(q.q),
-            options: q.shuffled.options.map(stripHtml),
+            prompt: stripRubyHtml(q.q),
+            options: q.shuffled.options.map(stripRubyHtml),
             correctIndex: q.shuffled.correctIndex,
             lastPickedIndex: sec2Ans[key],
-            explanation: stripHtml(q.d),
+            explanation: stripRubyHtml(q.d),
           });
         }
       });
@@ -240,7 +274,7 @@ export function MockExamView({
       readingScore: breakdown.readingScore,
       listeningScore: breakdown.listeningScore,
       totalScore: breakdown.totalScore,
-      passed: breakdown.passed,
+      passed: breakdown.passedEligible,
       durationSec: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
       wrongCount: uniqueWrong.length,
     };
@@ -249,10 +283,32 @@ export function MockExamView({
       onAddMistakes?.(mistakeInputs);
     }
 
-    setResultSummary({record, breakdown, wrongIds: uniqueWrong});
+    setResultSummary({record, breakdown, wrongIds: uniqueWrong, scale: examScale});
     setStage('result');
     onFinishMock(record, uniqueWrong);
   };
+
+  timerExpireHandlerRef.current = () => {
+    if (stage === 'sec1') startSection('sec2');
+    else if (stage === 'sec2') {
+      if (examMode === 'written') finishExam();
+      else startSection('sec3');
+    } else if (stage === 'sec3') {
+      finishExam();
+    }
+  };
+
+  useEffect(() => {
+    if (stage !== 'sec1' && stage !== 'sec2' && stage !== 'sec3') return;
+    if (secondsLeft <= 0) {
+      timerExpireHandlerRef.current();
+      return;
+    }
+    const t = window.setInterval(() => {
+      setSecondsLeft((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [stage, secondsLeft]);
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -296,6 +352,7 @@ export function MockExamView({
 
   if (stage === 'intro') {
     const isWritten = examMode === 'written';
+    const isFullLength = examScale === 'full_length';
     const passText = isWritten
       ? state.examGoal.targetLevel === 'N2'
         ? '≥60/120'
@@ -308,72 +365,127 @@ export function MockExamView({
       <div className="mx-auto max-w-3xl space-y-4">
         <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs font-semibold tracking-wider text-sky-600 uppercase dark:text-sky-400">
-            {isWritten
-              ? 'Simulasi Ujian Tulis (2 Bagian · Skala 120 Poin · Tanpa Audio Robot)'
-              : 'Simulasi Lengkap Opsional (3 Bagian · Skala 180 Poin)'}
+            {isFullLength
+              ? 'Paket Penuh (Validasi Estimasi Linear)'
+              : 'Paket Mini (Latihan Cepat · Skor Indikatif)'}
+            {' · '}
+            {isWritten ? '2 Bagian · 120 Poin' : '3 Bagian + Audio · 180 Poin'}
           </div>
           <h2 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">
-            Mock Exam JLPT {state.examGoal.targetLevel} (<span className="jp">模擬試験</span>)
+            Mock Exam JLPT {state.examGoal.targetLevel} (<span className="jp" lang="ja">模擬試験</span>)
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            {isWritten
-              ? `Fokus penuh pada Ujian Tulis JLPT tanpa audio TTS robot: Bahasa (言語知識 0–60) + Membaca (読解 0–60) = 120 poin. Batas lulus ${passText} serta tiap bagian ≥19/60. Semua soal salah otomatis masuk SRS & Bank Salah.`
-              : `Mode 3 bagian dengan timer terpisah, skala nilai 0–60 per bagian (total 180), dan batas kelulusan ${passText} serta tiap bagian ≥19/60. Semua soal salah otomatis masuk SRS & Bank Salah.`}
+            {isFullLength
+              ? `Jumlah soal diperbesar agar tiap soal hanya menggeser skor ±1,5–5 poin (batas referensi ${passText} serta tiap bagian ≥19/60). Semua soal salah otomatis masuk SRS & Bank Salah.`
+              : `Latihan singkat untuk pemanasan. Karena jumlah soal sedikit, hasil Paket Mini hanya menampilkan skor indikatif (tidak menerbitkan lencana estimasi lulus).`}
           </p>
 
-          {/* Mode Selector */}
-          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Pilih mode Mock Exam">
-            <button
-              type="button"
-              onClick={() => setExamMode('written')}
-              className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
-                isWritten
-                  ? 'border-sky-600 bg-sky-600 text-white'
-                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-              }`}
-            >
-              Mode Tulis 120 Poin (Cepat · Tanpa Audio)
-            </button>
-            <button
-              type="button"
-              onClick={() => setExamMode('full')}
-              className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
-                !isWritten
-                  ? 'border-sky-600 bg-sky-600 text-white'
-                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-              }`}
-            >
-              Mode Lengkap 3 Bagian + Audio Asli (180 Poin)
-            </button>
+          {/* Scale Selector: Paket Penuh vs Paket Mini */}
+          <div className="mt-4 space-y-2.5">
+            <div>
+              <div className="mb-1.5 text-[11px] font-bold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                1. Pilih Panjang Paket
+              </div>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih panjang paket Mock Exam">
+                <button
+                  type="button"
+                  onClick={() => setExamScale('full_length')}
+                  className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+                    isFullLength
+                      ? 'border-sky-600 bg-sky-600 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  Paket Penuh · Validasi (Disarankan)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExamScale('mini')}
+                  className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
+                    !isFullLength
+                      ? 'border-sky-600 bg-sky-600 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  Paket Mini · Cepat (Indikatif)
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-[11px] font-bold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                2. Pilih Format Bagian
+              </div>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih mode Mock Exam">
+                <button
+                  type="button"
+                  onClick={() => setExamMode('written')}
+                  className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+                    isWritten
+                      ? 'border-slate-900 bg-slate-900 text-white dark:border-sky-500 dark:bg-sky-500/20 dark:text-sky-200'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  Ujian Tulis · 2 Bagian (120 Poin)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExamMode('full')}
+                  className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
+                    !isWritten
+                      ? 'border-slate-900 bg-slate-900 text-white dark:border-sky-500 dark:bg-sky-500/20 dark:text-sky-200'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  Lengkap + Audio · 3 Bagian (180 Poin)
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className={`mt-5 grid gap-3 ${isWritten ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
             <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
-              <div className="jp text-xs font-bold text-slate-900 dark:text-white">
+              <div className="jp text-xs font-bold text-slate-900 dark:text-white" lang="ja">
                 1. 言語知識 (文字・語彙・文法)
               </div>
               <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
-                15 soal · 15 menit · Skala 0–60
+                {isFullLength
+                  ? '40 soal · 40 menit · ±1,5 poin/soal'
+                  : '15 soal · 15 menit · ±4,0 poin/soal'}
               </div>
             </div>
             <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
-              <div className="jp text-xs font-bold text-slate-900 dark:text-white">
+              <div className="jp text-xs font-bold text-slate-900 dark:text-white" lang="ja">
                 2. 読解 (Reading)
               </div>
               <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
-                3 bacaan multi-format · 18 menit · Skala 0–60
+                {isFullLength
+                  ? '7 bacaan (11+ soal) · 35 menit · ±5 poin/soal'
+                  : '3 bacaan (~5 soal) · 18 menit · ±12 poin/soal'}
               </div>
             </div>
             {!isWritten && (
               <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
-                <div className="jp text-xs font-bold text-slate-900 dark:text-white">
+                <div className="jp text-xs font-bold text-slate-900 dark:text-white" lang="ja">
                   3. 聴解 (Audio Dua Suara)
                 </div>
                 <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
-                  14 soal (4 tipe JLPT) · 1x putar · 22 menit
+                  {isFullLength
+                    ? '24 soal (4 tipe JLPT) · 1x putar · 36 menit'
+                    : '14 soal (4 tipe JLPT) · 1x putar · 22 menit'}
                 </div>
               </div>
             )}
+          </div>
+
+          {/* Linear Estimate Disclaimer */}
+          <div className="mt-4 flex items-start gap-2 rounded-lg border border-slate-200/80 bg-slate-50/90 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+            <span>
+              <strong>Catatan Penilaian Estimasi Linear:</strong> Skor dihitung secara proporsional
+              (jumlah benar ÷ total soal × 60). Ujian JLPT resmi menggunakan penyetaraan statistik
+              (IRT/equating), sehingga angka di sini bersifat estimasi latihan.
+            </span>
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -382,7 +494,7 @@ export function MockExamView({
               onClick={startExam}
               className="rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-700"
             >
-              {isWritten ? 'Mulai Mock Exam Tulis (120 Poin)' : 'Mulai Mock Exam Lengkap (180 Poin)'}
+              Mulai {isFullLength ? 'Paket Penuh' : 'Paket Mini'} ({isWritten ? '120 Poin' : '180 Poin'})
             </button>
             <span className="text-xs text-slate-500 tabular dark:text-slate-400">
               Riwayat ujian: {state.mockHistory.length}x · Skor tertinggi: {state.records.bestMockScore}
@@ -399,13 +511,38 @@ export function MockExamView({
     const maxTotal = breakdown.maxTotal ?? (isWrittenResult ? 120 : 180);
     const sections = isWrittenResult
       ? [
-          {label: '言語知識 (Bahasa)', score: breakdown.langScore, ok: breakdown.langPassed},
-          {label: '読解 (Membaca)', score: breakdown.readingScore, ok: breakdown.readingPassed},
+          {
+            label: '言語知識 (Bahasa)',
+            score: breakdown.langScore,
+            ok: breakdown.langPassed,
+            step: breakdown.sectionSteps.lang,
+          },
+          {
+            label: '読解 (Membaca)',
+            score: breakdown.readingScore,
+            ok: breakdown.readingPassed,
+            step: breakdown.sectionSteps.reading,
+          },
         ]
       : [
-          {label: '言語知識 (Bahasa)', score: breakdown.langScore, ok: breakdown.langPassed},
-          {label: '読解 (Membaca)', score: breakdown.readingScore, ok: breakdown.readingPassed},
-          {label: '聴解 (Menyimak)', score: breakdown.listeningScore, ok: breakdown.listeningPassed},
+          {
+            label: '言語知識 (Bahasa)',
+            score: breakdown.langScore,
+            ok: breakdown.langPassed,
+            step: breakdown.sectionSteps.lang,
+          },
+          {
+            label: '読解 (Membaca)',
+            score: breakdown.readingScore,
+            ok: breakdown.readingPassed,
+            step: breakdown.sectionSteps.reading,
+          },
+          {
+            label: '聴解 (Menyimak)',
+            score: breakdown.listeningScore,
+            ok: breakdown.listeningPassed,
+            step: breakdown.sectionSteps.listening,
+          },
         ];
 
     return (
@@ -414,21 +551,25 @@ export function MockExamView({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
             <div>
               <div className="flex items-center gap-2">
-                {breakdown.passed ? (
+                {breakdown.isIndicativeOnly ? (
+                  <Info className="h-5 w-5 text-sky-600" />
+                ) : breakdown.passedEligible ? (
                   <Trophy className="h-5 w-5 text-emerald-600" />
                 ) : (
                   <ShieldAlert className="h-5 w-5 text-rose-600" />
                 )}
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  {breakdown.passed
-                    ? isWrittenResult
-                      ? 'ESTIMASI LULUS UJIAN TULIS'
-                      : 'ESTIMASI LULUS JLPT'
-                    : 'BELUM MEMENUHI BATAS LULUS'}
+                  {breakdown.isIndicativeOnly
+                    ? 'LATIHAN MINI SELESAI — SKOR INDIKATIF'
+                    : breakdown.passedEligible
+                      ? isWrittenResult
+                        ? 'ESTIMASI LINEAR: MEMENUHI BATAS TULIS'
+                        : 'ESTIMASI LINEAR: MEMENUHI BATAS JLPT'
+                      : 'ESTIMASI LINEAR: BELUM MEMENUHI BATAS'}
                 </h2>
               </div>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                {breakdown.gradeLabel} · Syarat lulus: Total ≥{breakdown.passThreshold}/{maxTotal} &amp; tiap bagian ≥{breakdown.sectionalThreshold}/60
+                {breakdown.gradeLabel} · Referensi: Total ≥{breakdown.passThreshold}/{maxTotal} &amp; tiap bagian ≥{breakdown.sectionalThreshold}/60
               </p>
             </div>
             <div className="text-right tabular">
@@ -436,20 +577,35 @@ export function MockExamView({
                 {breakdown.totalScore}
                 <span className="text-base font-medium text-slate-400"> / {maxTotal}</span>
               </div>
+              <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Estimasi Linear (bukan IRT)
+              </div>
             </div>
           </div>
+
+          {breakdown.isIndicativeOnly && (
+            <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Paket Mini memiliki jumlah soal terbatas sehingga 1 soal menggeser skor cukup besar.
+                Gunakan <strong>Paket Penuh (Validasi)</strong> untuk evaluasi kelayakan lulus yang lebih stabil.
+              </span>
+            </div>
+          )}
 
           <div className={`mt-4 grid gap-3 ${isWrittenResult ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
             {sections.map((s) => (
               <div
                 key={s.label}
                 className={`rounded-lg border p-3.5 ${
-                  s.ok
-                    ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/30 dark:bg-emerald-500/10'
-                    : 'border-rose-200 bg-rose-50/50 dark:border-rose-500/30 dark:bg-rose-500/10'
+                  breakdown.isIndicativeOnly
+                    ? 'border-slate-200 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-800/40'
+                    : s.ok
+                      ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/30 dark:bg-emerald-500/10'
+                      : 'border-rose-200 bg-rose-50/50 dark:border-rose-500/30 dark:bg-rose-500/10'
                 }`}
               >
-                <div className="jp text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <div className="jp text-xs font-semibold text-slate-700 dark:text-slate-300" lang="ja">
                   {s.label}
                 </div>
                 <div className="mt-1 flex items-baseline justify-between tabular">
@@ -458,11 +614,22 @@ export function MockExamView({
                   </span>
                   <span
                     className={`text-xs font-bold ${
-                      s.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
+                      breakdown.isIndicativeOnly
+                        ? 'text-slate-600 dark:text-slate-300'
+                        : s.ok
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-rose-700 dark:text-rose-400'
                     }`}
                   >
-                    {s.ok ? '✓ Lolos (≥19)' : '✗ Di bawah 19'}
+                    {breakdown.isIndicativeOnly
+                      ? 'Indikatif'
+                      : s.ok
+                        ? '✓ ≥19'
+                        : '✗ <19'}
                   </span>
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 tabular dark:text-slate-400">
+                  Margin sensitivitas: ±{s.step} poin / 1 soal
                 </div>
               </div>
             ))}

@@ -393,6 +393,10 @@ export function ProgressAnalyticsView({
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Dapatkan notifikasi browser saat tiba jam belajar rutin untuk menjaga streak SRS.
           </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            Catatan: pengingat browser hanya aktif saat tab/aplikasi terbuka (browser tidak
+            mendukung notifikasi latar belakang tanpa server push).
+          </p>
 
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">

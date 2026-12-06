@@ -6,6 +6,18 @@ export interface MockSectionRaw {
   total: number;
 }
 
+export const MOCK_VALIDITY_THRESHOLDS = {
+  langMinItems: 35,
+  readingMinItems: 10,
+  listeningMinItems: 20,
+} as const;
+
+export interface SectionStepMargins {
+  lang: number; // points changed per 1 question (0-60 scale)
+  reading: number;
+  listening: number;
+}
+
 export interface JlptScoreBreakdown {
   langScore: number; // 0-60
   readingScore: number; // 0-60
@@ -16,16 +28,28 @@ export interface JlptScoreBreakdown {
   listeningPassed: boolean; // >= 19
   totalPassed: boolean; // >= 90 for N2, >= 95 for N3
   passed: boolean;
+  /** True only when item counts meet minimum validity thresholds AND score meets cutoffs. */
+  passedEligible: boolean;
+  /** True when one or more sections have too few items for reliable pass estimation (Mini mode). */
+  isIndicativeOnly: boolean;
+  sectionSteps: SectionStepMargins;
+  scoringMethod: 'linear-estimate';
   passThreshold: number;
   sectionalThreshold: number;
   gradeLabel: string;
 }
 
+function stepPerQuestion(total: number): number {
+  if (total <= 0) return 60;
+  return Number((60 / total).toFixed(1));
+}
+
 /**
- * Computes official JLPT scaled scores:
- * - Each of 3 sections scaled 0–60
+ * Computes linear-estimate JLPT scaled scores (NOT official IRT statistical equating):
+ * - Each of 3 sections linearly scaled 0–60
  * - Total 0–180
- * - Pass requires: total >= 90 (N2) or >= 95 (N3), AND each section >= 19/60
+ * - Pass cutoffs: total >= 90 (N2) or >= 95 (N3), AND each section >= 19/60
+ * - Sets isIndicativeOnly = true when sample size is below MOCK_VALIDITY_THRESHOLDS
  */
 export function calculateJlptScore(
   lang: MockSectionRaw,
@@ -52,10 +76,25 @@ export function calculateJlptScore(
   const totalPassed = totalScore >= passThreshold;
   const passed = langPassed && readingPassed && listeningPassed && totalPassed;
 
+  const meetsValidity =
+    lang.total >= MOCK_VALIDITY_THRESHOLDS.langMinItems &&
+    reading.total >= MOCK_VALIDITY_THRESHOLDS.readingMinItems &&
+    listening.total >= MOCK_VALIDITY_THRESHOLDS.listeningMinItems;
+  const isIndicativeOnly = !meetsValidity;
+  const passedEligible = passed && meetsValidity;
+
+  const sectionSteps: SectionStepMargins = {
+    lang: stepPerQuestion(lang.total),
+    reading: stepPerQuestion(reading.total),
+    listening: stepPerQuestion(listening.total),
+  };
+
   let gradeLabel = 'Perlu Penguatan';
-  if (passed && totalScore >= 145) gradeLabel = 'Sangat Kuat (Lulus Nyaman)';
-  else if (passed && totalScore >= 115) gradeLabel = 'Siap Ujian (Lulus Mantap)';
-  else if (passed) gradeLabel = 'Lulus (Batas Aman)';
+  if (isIndicativeOnly) {
+    gradeLabel = 'Skor Indikatif (Paket Mini · Belum Valid untuk Prediksi Lulus)';
+  } else if (passed && totalScore >= 145) gradeLabel = 'Estimasi Sangat Kuat';
+  else if (passed && totalScore >= 115) gradeLabel = 'Estimasi Siap Ujian';
+  else if (passed) gradeLabel = 'Estimasi Batas Aman';
   else if (totalPassed && !(langPassed && readingPassed && listeningPassed)) {
     gradeLabel = 'Skor Total Cukup, Ada Bagian < 19';
   }
@@ -70,6 +109,10 @@ export function calculateJlptScore(
     listeningPassed,
     totalPassed,
     passed,
+    passedEligible,
+    isIndicativeOnly,
+    sectionSteps,
+    scoringMethod: 'linear-estimate',
     passThreshold,
     sectionalThreshold,
     gradeLabel,
@@ -77,9 +120,9 @@ export function calculateJlptScore(
 }
 
 /**
- * Computes written-only JLPT mock score (Language Knowledge 0-60 + Reading 0-60 = 120 total)
- * without TTS robot listening audio.
- * Pass requires: total >= 60/120 (N2) or >= 64/120 (N3), AND each section >= 19/60.
+ * Computes linear-estimate written-only JLPT mock score (Language Knowledge 0-60 + Reading 0-60 = 120 total).
+ * Pass reference: total >= 60/120 (N2) or >= 64/120 (N3), AND each section >= 19/60.
+ * Sets isIndicativeOnly = true when item counts fall below MOCK_VALIDITY_THRESHOLDS.
  */
 export function calculateWrittenMockScore(
   lang: MockSectionRaw,
@@ -103,10 +146,24 @@ export function calculateWrittenMockScore(
   const totalPassed = totalScore >= passThreshold;
   const passed = langPassed && readingPassed && totalPassed;
 
+  const meetsValidity =
+    lang.total >= MOCK_VALIDITY_THRESHOLDS.langMinItems &&
+    reading.total >= MOCK_VALIDITY_THRESHOLDS.readingMinItems;
+  const isIndicativeOnly = !meetsValidity;
+  const passedEligible = passed && meetsValidity;
+
+  const sectionSteps: SectionStepMargins = {
+    lang: stepPerQuestion(lang.total),
+    reading: stepPerQuestion(reading.total),
+    listening: 0,
+  };
+
   let gradeLabel = 'Perlu Penguatan';
-  if (passed && totalScore >= 98) gradeLabel = 'Sangat Kuat (Lulus Nyaman)';
-  else if (passed && totalScore >= 78) gradeLabel = 'Siap Ujian (Lulus Mantap)';
-  else if (passed) gradeLabel = 'Lulus (Batas Aman)';
+  if (isIndicativeOnly) {
+    gradeLabel = 'Skor Indikatif (Paket Mini · Belum Valid untuk Prediksi Lulus)';
+  } else if (passed && totalScore >= 98) gradeLabel = 'Estimasi Sangat Kuat';
+  else if (passed && totalScore >= 78) gradeLabel = 'Estimasi Siap Ujian';
+  else if (passed) gradeLabel = 'Estimasi Batas Aman';
   else if (totalPassed && !(langPassed && readingPassed)) {
     gradeLabel = 'Skor Total Cukup, Ada Bagian < 19';
   }
@@ -122,6 +179,10 @@ export function calculateWrittenMockScore(
     listeningPassed: true,
     totalPassed,
     passed,
+    passedEligible,
+    isIndicativeOnly,
+    sectionSteps,
+    scoringMethod: 'linear-estimate',
     passThreshold,
     sectionalThreshold,
     gradeLabel,

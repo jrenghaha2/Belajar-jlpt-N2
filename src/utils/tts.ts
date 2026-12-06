@@ -28,7 +28,9 @@ let fallbackAudio: HTMLAudioElement | null = null;
 let activeListeningAudio: HTMLAudioElement | null = null;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 
-function resolvePublicAssetUrl(relativePath: string): string {
+export const LISTENING_AUDIO_CACHE_NAME = 'n2jago-listening-audio-v1';
+
+export function resolvePublicAssetUrl(relativePath: string): string {
   if (/^https?:\/\//i.test(relativePath) || relativePath.startsWith('/')) {
     return relativePath;
   }

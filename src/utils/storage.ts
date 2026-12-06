@@ -9,6 +9,7 @@ import {
 
 export const STORAGE_KEY = 'n2jago.v2';
 export const LEGACY_V1_KEY = 'n2jago.v1';
+export const CORRUPT_BACKUP_PREFIX = 'n2jago.v2.corrupt.';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -16,22 +17,32 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-function getDefaultExamDate(todayKey: string = toDateKey()): string {
-  // Choose the next upcoming JLPT July/December window that is at least 30 days away
+/**
+ * Returns YYYY-MM-DD for the first Sunday of a given year and 1-indexed month.
+ * JLPT is traditionally held on the first Sunday of July and December.
+ */
+function firstSundayOfMonth(year: number, month1Indexed: number): string {
+  const firstDow = new Date(Date.UTC(year, month1Indexed - 1, 1)).getUTCDay(); // 0 = Sunday
+  const day = firstDow === 0 ? 1 : 8 - firstDow;
+  return `${year}-${String(month1Indexed).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function getDefaultExamDate(todayKey: string = toDateKey()): string {
+  // Choose the next upcoming JLPT July/December window (first Sunday) at least 30 days away
   const [y, m, d] = todayKey.split('-').map(Number);
   const todayMs = Date.UTC(y, m - 1, d);
   const candidates = [
-    `${y}-07-05`,
-    `${y}-12-06`,
-    `${y + 1}-07-04`,
-    `${y + 1}-12-05`,
+    firstSundayOfMonth(y, 7),
+    firstSundayOfMonth(y, 12),
+    firstSundayOfMonth(y + 1, 7),
+    firstSundayOfMonth(y + 1, 12),
   ];
   for (const cand of candidates) {
     const [cy, cm, cd] = cand.split('-').map(Number);
     const diffDays = Math.round((Date.UTC(cy, cm - 1, cd) - todayMs) / 86_400_000);
     if (diffDays >= 30) return cand;
   }
-  return `${y + 1}-07-04`;
+  return firstSundayOfMonth(y + 1, 7);
 }
 
 export function createDefaultState(todayKey: string = toDateKey()): AppState {
@@ -305,26 +316,66 @@ export function migrateV1ToV2(v1: Record<string, unknown>, todayKey: string = to
   return next;
 }
 
+export interface LoadAppStateResult {
+  state: AppState;
+  migratedFromV1: boolean;
+  error?: string;
+  corruptBackupKey?: string;
+  corruptRaw?: string;
+}
+
 /**
  * Loads and validates AppState from storage (with automatic v1 migration).
+ * If stored JSON is corrupt, quarantines the raw payload to a timestamped backup key
+ * so user progress is never silently overwritten.
  */
 export function loadAppState(
   storage: StorageLike | null = typeof window !== 'undefined' ? window.localStorage : null,
   todayKey: string = toDateKey()
-): {state: AppState; migratedFromV1: boolean; error?: string} {
+): LoadAppStateResult {
   if (!storage) return {state: createDefaultState(todayKey), migratedFromV1: false};
 
+  let rawV2: string | null = null;
+  let rawV1: string | null = null;
   try {
-    const rawV2 = storage.getItem(STORAGE_KEY);
-    if (rawV2) {
-      const parsed = JSON.parse(rawV2);
-      return {state: validateAndNormalizeState(parsed, todayKey), migratedFromV1: false};
-    }
+    rawV2 = storage.getItem(STORAGE_KEY);
+  } catch (err) {
+    return {
+      state: createDefaultState(todayKey),
+      migratedFromV1: false,
+      error: err instanceof Error ? err.message : 'Gagal mengakses penyimpanan browser',
+    };
+  }
 
-    const rawV1 = storage.getItem(LEGACY_V1_KEY);
+  if (rawV2 !== null && rawV2 !== '') {
+    try {
+      const parsed = JSON.parse(rawV2);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Struktur data tersimpan tidak valid (bukan objek).');
+      }
+      return {state: validateAndNormalizeState(parsed, todayKey), migratedFromV1: false};
+    } catch (err) {
+      const backupKey = `${CORRUPT_BACKUP_PREFIX}${Date.now()}`;
+      try {
+        storage.setItem(backupKey, rawV2);
+      } catch {
+        // Best-effort quarantine; raw string is still returned in memory for download
+      }
+      return {
+        state: createDefaultState(todayKey),
+        migratedFromV1: false,
+        error: err instanceof Error ? err.message : 'Gagal membaca data tersimpan',
+        corruptBackupKey: backupKey,
+        corruptRaw: rawV2,
+      };
+    }
+  }
+
+  try {
+    rawV1 = storage.getItem(LEGACY_V1_KEY);
     if (rawV1) {
       const parsedV1 = JSON.parse(rawV1);
-      if (parsedV1 && typeof parsedV1 === 'object') {
+      if (parsedV1 && typeof parsedV1 === 'object' && !Array.isArray(parsedV1)) {
         return {
           state: migrateV1ToV2(parsedV1 as Record<string, unknown>, todayKey),
           migratedFromV1: true,
@@ -332,10 +383,19 @@ export function loadAppState(
       }
     }
   } catch (err) {
+    const backupKey = `${CORRUPT_BACKUP_PREFIX}v1.${Date.now()}`;
+    if (rawV1) {
+      try {
+        storage.setItem(backupKey, rawV1);
+      } catch {
+        // Best-effort quarantine
+      }
+    }
     return {
       state: createDefaultState(todayKey),
       migratedFromV1: false,
-      error: err instanceof Error ? err.message : 'Gagal membaca data tersimpan',
+      error: err instanceof Error ? err.message : 'Gagal membaca data v1 tersimpan',
+      ...(rawV1 ? {corruptBackupKey: backupKey, corruptRaw: rawV1} : {}),
     };
   }
   return {state: createDefaultState(todayKey), migratedFromV1: false};

@@ -27,7 +27,8 @@ import type {User as FirebaseUser} from 'firebase/auth';
 import type {AppState, MainTab, UserProfile} from '../types';
 import type {ToastMessage} from '../hooks/useToast';
 import type {CloudSyncStatus} from '../hooks/useFirebaseSync';
-import {KANJI_VOCAB, KOTOBA_LIST, ONOMATOPOEIA_LIST} from '../data';
+import {DOKKAI_PASSAGES, KANJI_VOCAB, KOTOBA_LIST, ONOMATOPOEIA_LIST} from '../data';
+import {sanitizeRubyHtml} from '../utils/ruby';
 
 export function RubyText({
   html,
@@ -38,10 +39,12 @@ export function RubyText({
   showFurigana?: boolean;
   className?: string;
 }) {
+  const safeHtml = sanitizeRubyHtml(html);
   return (
     <span
+      lang="ja"
       className={`jp ${showFurigana ? '' : 'nf'} ${className}`}
-      dangerouslySetInnerHTML={{__html: html}}
+      dangerouslySetInnerHTML={{__html: safeHtml}}
     />
   );
 }
@@ -316,7 +319,11 @@ export function FuriganaModal({
       label: 'Pola Bunpou & Contoh Kalimat',
       desc: `Furigana pada pola Bunpou, ${KANJI_VOCAB.length} Kanji, ${KOTOBA_LIST.length} Kotoba & ${ONOMATOPOEIA_LIST.length} Onomatope`,
     },
-    {key: 'dokkai', label: 'Bacaan Dokkai', desc: 'Furigana lengkap pada 32 teks bacaan N2'},
+    {
+      key: 'dokkai',
+      label: 'Bacaan Dokkai',
+      desc: `Furigana pada ${DOKKAI_PASSAGES.length} teks bacaan N2`,
+    },
     {key: 'quiz', label: 'Kuis & Pembahasan', desc: 'Bantuan bacaan pada soal kuis & pembahasan'},
   ];
 
@@ -330,7 +337,7 @@ export function FuriganaModal({
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
           <h2 id="furi-title" className="text-base font-bold text-slate-900 dark:text-white">
-            Pengaturan Furigana (<span className="jp">振り仮名</span>)
+            Pengaturan Furigana (<span lang="ja" className="jp">振り仮名</span>)
           </h2>
           <button
             type="button"

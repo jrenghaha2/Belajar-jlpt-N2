@@ -689,9 +689,9 @@ export function SrsFlashcardView({
               {repeatHardOnlyIds
                 ? `Mode Ulang Kartu Sulit (${activeQueue.length} kartu)`
                 : deckSource === 'kanji'
-                  ? `Kosakata Kanji (N3: ${n3Kanji} · N2: ${n2Kanji}) · 100% ber-furigana`
+                  ? `Kosakata Kanji (N3: ${n3Kanji} · N2: ${n2Kanji}) · Dilengkapi furigana (bisa diatur)`
                   : deckSource === 'kotoba'
-                    ? 'Kotoba N2 (Easy / Medium / Hard) · 100% ber-furigana'
+                    ? 'Kotoba N2 (Easy / Medium / Hard) · Dilengkapi furigana (bisa diatur)'
                     : 'Spaced Repetition SM-2 + Filter Status'}
             </span>
             <span>

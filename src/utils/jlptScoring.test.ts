@@ -34,18 +34,50 @@ describe('JLPT N2 scaled scoring (0-60 per section, 180 total & 120 written)', (
     assert.equal(res.passed, false);
   });
 
+  it('marks mini-length exams as indicative-only and suppresses passedEligible', () => {
+    const mini = calculateJlptScore(
+      {correct: 15, total: 15}, // 60, ±4.0/q
+      {correct: 5, total: 5}, // 60, ±12.0/q
+      {correct: 14, total: 14}, // 60, ±4.3/q
+      'N2'
+    );
+    assert.equal(mini.scoringMethod, 'linear-estimate');
+    assert.equal(mini.isIndicativeOnly, true);
+    assert.equal(mini.passed, true);
+    assert.equal(mini.passedEligible, false);
+    assert.equal(mini.sectionSteps.lang, 4);
+    assert.equal(mini.sectionSteps.reading, 12);
+    assert.ok(mini.gradeLabel.includes('Indikatif'));
+  });
+
+  it('grants passedEligible when full-length thresholds and cutoffs are met', () => {
+    const full = calculateJlptScore(
+      {correct: 28, total: 40}, // 42, ±1.5/q
+      {correct: 8, total: 12}, // 40, ±5.0/q
+      {correct: 16, total: 24}, // 40, ±2.5/q
+      'N2'
+    );
+    assert.equal(full.isIndicativeOnly, false);
+    assert.equal(full.passedEligible, true);
+    assert.equal(full.sectionSteps.lang, 1.5);
+    assert.equal(full.sectionSteps.reading, 5);
+    assert.equal(full.sectionSteps.listening, 2.5);
+  });
+
   it('scores 120-point written-only mock exam with >= 60 total and >= 19 per section', () => {
-    const pass = calculateWrittenMockScore({correct: 12, total: 18}, {correct: 6, total: 10}, 'N2');
-    assert.equal(pass.langScore, 40);
-    assert.equal(pass.readingScore, 36);
-    assert.equal(pass.totalScore, 76);
+    const pass = calculateWrittenMockScore({correct: 28, total: 40}, {correct: 7, total: 11}, 'N2');
+    assert.equal(pass.langScore, 42);
+    assert.equal(pass.readingScore, 38);
+    assert.equal(pass.totalScore, 80);
     assert.equal(pass.maxTotal, 120);
     assert.equal(pass.passed, true);
+    assert.equal(pass.isIndicativeOnly, false);
+    assert.equal(pass.passedEligible, true);
 
-    const failCutoff = calculateWrittenMockScore({correct: 18, total: 18}, {correct: 2, total: 10}, 'N2');
-    assert.equal(failCutoff.totalScore, 72);
+    const failCutoff = calculateWrittenMockScore({correct: 40, total: 40}, {correct: 2, total: 11}, 'N2');
     assert.equal(failCutoff.readingPassed, false);
     assert.equal(failCutoff.passed, false);
+    assert.equal(failCutoff.passedEligible, false);
   });
 });
 

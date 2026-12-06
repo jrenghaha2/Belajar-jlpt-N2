@@ -42,6 +42,21 @@ function sanitizeProfileFields(
   };
 }
 
+export const CLOUD_PAYLOAD_WARN_BYTES = 800_000;
+export const CLOUD_PAYLOAD_MAX_BYTES = 1_048_576;
+
+function sanitizeBoundedStringList(arr: string[], maxItems: number): string[] {
+  const out: string[] = [];
+  for (const item of arr) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    out.push(trimmed.slice(0, 128));
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
 /**
  * Enforces every schema & volumetric bound declared in firebase-blueprint.json
  * and firestore.rules before any outgoing write.
@@ -64,13 +79,13 @@ export function buildMutableProgressPayload(state: AppState) {
     lastFreezeUsedWeek: String(state.lastFreezeUsedWeek || '').slice(0, 20),
     freezeCountUsed: clampInt(state.freezeCountUsed, 0, 5000),
     srs: Object.fromEntries(srsEntries),
-    masteredKanji: state.masteredKanji.filter((x) => typeof x === 'string').slice(0, 2000),
-    hardKanji: state.hardKanji.filter((x) => typeof x === 'string').slice(0, 2000),
-    masteredKotoba: state.masteredKotoba.filter((x) => typeof x === 'string').slice(0, 2000),
-    hardKotoba: state.hardKotoba.filter((x) => typeof x === 'string').slice(0, 2000),
-    learnedBunpou: state.learnedBunpou.filter((x) => typeof x === 'string').slice(0, 500),
-    completedDokkai: state.completedDokkai.filter((x) => typeof x === 'string').slice(0, 200),
-    completedListening: state.completedListening.filter((x) => typeof x === 'string').slice(0, 200),
+    masteredKanji: sanitizeBoundedStringList(state.masteredKanji, 2000),
+    hardKanji: sanitizeBoundedStringList(state.hardKanji, 2000),
+    masteredKotoba: sanitizeBoundedStringList(state.masteredKotoba, 2000),
+    hardKotoba: sanitizeBoundedStringList(state.hardKotoba, 2000),
+    learnedBunpou: sanitizeBoundedStringList(state.learnedBunpou, 500),
+    completedDokkai: sanitizeBoundedStringList(state.completedDokkai, 200),
+    completedListening: sanitizeBoundedStringList(state.completedListening, 200),
     activity: Object.fromEntries(activityEntries),
     accuracyHistory: state.accuracyHistory.slice(-300),
     quizSessions: state.quizSessions.slice(-50),
@@ -89,6 +104,48 @@ export function buildMutableProgressPayload(state: AppState) {
     records: stripUndefined(state.records),
     syncMeta: sanitizeSyncMeta(state.syncMeta),
   });
+}
+
+export interface ProgressPayloadInspection {
+  payload: ReturnType<typeof buildMutableProgressPayload>;
+  byteSize: number;
+  truncatedFields: string[];
+  nearLimit: boolean;
+}
+
+/**
+ * Inspects the outgoing Firestore progress snapshot for byte-size headroom (1 MiB limit)
+ * and whether any local collections exceeded volumetric caps.
+ */
+export function inspectProgressPayload(state: AppState): ProgressPayloadInspection {
+  const payload = buildMutableProgressPayload(state);
+  const truncatedFields: string[] = [];
+
+  if (Object.keys(state.srs).length > 3000) truncatedFields.push('srs');
+  if (Object.keys(state.activity).length > 1000) truncatedFields.push('activity');
+  if (state.masteredKanji.length > 2000) truncatedFields.push('masteredKanji');
+  if (state.hardKanji.length > 2000) truncatedFields.push('hardKanji');
+  if (state.masteredKotoba.length > 2000) truncatedFields.push('masteredKotoba');
+  if (state.hardKotoba.length > 2000) truncatedFields.push('hardKotoba');
+  if (state.learnedBunpou.length > 500) truncatedFields.push('learnedBunpou');
+  if (state.completedDokkai.length > 200) truncatedFields.push('completedDokkai');
+  if (state.completedListening.length > 200) truncatedFields.push('completedListening');
+  if (state.accuracyHistory.length > 300) truncatedFields.push('accuracyHistory');
+  if (state.quizSessions.length > 50) truncatedFields.push('quizSessions');
+  if (state.mockHistory.length > 50) truncatedFields.push('mockHistory');
+  if (state.customDecks.length > 50) truncatedFields.push('customDecks');
+  if (Object.keys(state.cardNotes).length > 1500) truncatedFields.push('cardNotes');
+  if (state.mistakeBank.length > 150) truncatedFields.push('mistakeBank');
+
+  const serialized = JSON.stringify(payload);
+  const byteSize = new TextEncoder().encode(serialized).length;
+
+  return {
+    payload,
+    byteSize,
+    truncatedFields,
+    nearLimit: byteSize >= CLOUD_PAYLOAD_WARN_BYTES,
+  };
 }
 
 export async function ensureUserProfileDoc(user: User, profile: UserProfile): Promise<void> {
@@ -152,18 +209,25 @@ export async function pullCloudProgress(
   }
 }
 
+export interface PushCloudProgressResult {
+  byteSize: number;
+  truncatedFields: string[];
+  nearLimit: boolean;
+}
+
 export async function pushCloudProgress(
   uid: string,
   state: AppState,
   docExistsHint?: boolean
-): Promise<void> {
+): Promise<PushCloudProgressResult> {
   const [{db, auth}, {doc, getDoc, serverTimestamp, setDoc, updateDoc}] = await Promise.all([
     getFirebaseServices(),
     import('firebase/firestore'),
   ]);
   const path = `users/${uid}/progress/main`;
   const ref = doc(db, 'users', uid, 'progress', 'main');
-  const mutableFields = buildMutableProgressPayload(state);
+  const inspection = inspectProgressPayload(state);
+  const mutableFields = inspection.payload;
 
   let exists = docExistsHint;
   if (exists === undefined) {
@@ -197,6 +261,12 @@ export async function pushCloudProgress(
       handleFirestoreError(error, OperationType.UPDATE, path, auth);
     }
   }
+
+  return {
+    byteSize: inspection.byteSize,
+    truncatedFields: inspection.truncatedFields,
+    nearLimit: inspection.nearLimit,
+  };
 }
 
 export async function subscribeCloudProgress(

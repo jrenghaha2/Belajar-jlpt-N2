@@ -1,9 +1,15 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {CheckCircle2, Eye, Headphones, Lock, Play, Square} from 'lucide-react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {CheckCircle2, Download, Eye, Headphones, Loader2, Lock, Play, Square} from 'lucide-react';
 import {LISTENING_QUESTIONS} from '../data';
 import type {AppState, ListeningType} from '../types';
 import {shuffleOptions} from '../utils/shuffle';
-import {playListeningAudio, speakDialogue, stopSpeaking} from '../utils/tts';
+import {
+  LISTENING_AUDIO_CACHE_NAME,
+  playListeningAudio,
+  resolvePublicAssetUrl,
+  speakDialogue,
+  stopSpeaking,
+} from '../utils/tts';
 import {RubyText} from './ShellComponents';
 
 const TYPES: {id: 'ALL' | ListeningType; label: string}[] = [
@@ -42,6 +48,79 @@ export function ListeningView({
   const [showTranscript, setShowTranscript] = useState(false);
   const [attemptSeed, setAttemptSeed] = useState(1);
   const cancelRef = useRef<(() => void) | null>(null);
+  const [cachedAudioCount, setCachedAudioCount] = useState<number | null>(null);
+  const [downloadingAudio, setDownloadingAudio] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<{
+    done: number;
+    total: number;
+    failed: number;
+  } | null>(null);
+
+  const allAudioUrls = useMemo(
+    () =>
+      LISTENING_QUESTIONS.map((q) => q.audioUrl)
+        .filter((u): u is string => Boolean(u))
+        .map((u) => resolvePublicAssetUrl(u)),
+    []
+  );
+
+  const cacheSupported = typeof window !== 'undefined' && 'caches' in window;
+
+  useEffect(() => {
+    if (!cacheSupported || allAudioUrls.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const cache = await window.caches.open(LISTENING_AUDIO_CACHE_NAME);
+        let hits = 0;
+        for (const url of allAudioUrls) {
+          const match = await cache.match(url);
+          if (match) hits += 1;
+        }
+        if (!cancelled) setCachedAudioCount(hits);
+      } catch {
+        // Cache Storage unavailable in restricted contexts
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheSupported, allAudioUrls]);
+
+  const handleDownloadAllAudio = async () => {
+    if (!cacheSupported || downloadingAudio || allAudioUrls.length === 0) return;
+    setDownloadingAudio(true);
+    setDownloadProgress({done: 0, total: allAudioUrls.length, failed: 0});
+    let done = 0;
+    let failed = 0;
+    try {
+      const cache = await window.caches.open(LISTENING_AUDIO_CACHE_NAME);
+      const batchSize = 4;
+      for (let i = 0; i < allAudioUrls.length; i += batchSize) {
+        const batch = allAudioUrls.slice(i, i + batchSize);
+        await Promise.all(
+          batch.map(async (url) => {
+            try {
+              const existing = await cache.match(url);
+              if (!existing) {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                await cache.put(url, res);
+              }
+            } catch {
+              failed += 1;
+            } finally {
+              done += 1;
+              setDownloadProgress({done, total: allAudioUrls.length, failed});
+            }
+          })
+        );
+      }
+      setCachedAudioCount(allAudioUrls.length - failed);
+    } finally {
+      setDownloadingAudio(false);
+    }
+  };
 
   const filtered = useMemo(
     () =>
@@ -190,6 +269,40 @@ export function ListeningView({
             />
             <span>Mode Ujian (Maks 2x Putar)</span>
           </label>
+
+          {cacheSupported && allAudioUrls.length > 0 && (
+            cachedAudioCount === allAudioUrls.length && !downloadingAudio ? (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Audio Offline Siap ({allAudioUrls.length}/{allAudioUrls.length})</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={downloadingAudio}
+                onClick={handleDownloadAllAudio}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 font-semibold text-sky-700 transition hover:bg-sky-100 disabled:opacity-60 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300 dark:hover:bg-sky-500/20"
+              >
+                {downloadingAudio ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span className="tabular">
+                      Mengunduh {downloadProgress?.done ?? 0}/{downloadProgress?.total ?? allAudioUrls.length}...
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-3.5 w-3.5" />
+                    <span>
+                      {cachedAudioCount && cachedAudioCount > 0
+                        ? `Unduh Audio Offline (${cachedAudioCount}/${allAudioUrls.length})`
+                        : `Unduh Semua Audio Offline (${allAudioUrls.length} file · ~5,7 MB)`}
+                    </span>
+                  </>
+                )}
+              </button>
+            )
+          )}
         </div>
       </div>
 
