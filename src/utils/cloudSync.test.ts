@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {describe, it} from 'node:test';
+import {
+  buildMutableProgressPayload,
+  CLOUD_PAYLOAD_SAFE_MAX_BYTES,
+  formatSyncError,
+  inspectProgressPayload,
+} from './cloudSync';
+import {createDefaultState, mergeAppStates} from './storage';
+import {patchSyncMeta} from './syncMerge';
+
+describe('cloudSync — Payload Sanitization & Firestore Rules Alignment', () => {
+  it('matches firestore.rules hasAll, hasOnly, and affectedKeys allowlists exactly', () => {
+    const state = createDefaultState('2026-12-06');
+    state.xp = 123.7;
+    state.streak = 5.4;
+    state.masteredKanji = ['k1', '  ', 'k2'];
+    state.profile = {displayName: '  Ziedna Bro  ', avatarColor: '#0284c7'};
+    state.syncMeta = patchSyncMeta(state.syncMeta, {touch: ['mk:k1', 'mk:k2']}, 1733500000000);
+
+    const payload = buildMutableProgressPayload(state);
+    const payloadKeys = Object.keys(payload);
+    const rules = fs.readFileSync('firestore.rules', 'utf8');
+
+    const extractListAfter = (marker: string, fromIdx = 0) => {
+      const idx = rules.indexOf(marker, fromIdx);
+      assert.ok(idx >= 0, `Missing marker ${marker}`);
+      const start = rules.indexOf('[', idx);
+      const end = rules.indexOf(']', start);
+      return rules
+        .slice(start + 1, end)
+        .match(/'([^']+)'/g)!
+        .map((s) => s.slice(1, -1));
+    };
+
+    const progIdx = rules.indexOf('function isValidUserProgress');
+    const progHasAll = extractListAfter('data.keys().hasAll([', progIdx);
+    const progHasOnly = extractListAfter('data.keys().hasOnly([', progIdx);
+    const updateAffected = extractListAfter('Action: Sync study progress snapshot');
+
+    const createKeys = [...payloadKeys, 'ownerId', 'version', 'createdAt', 'updatedAt'];
+    const updateKeys = [...payloadKeys, 'updatedAt'];
+
+    assert.deepEqual(
+      progHasAll.filter((k) => !createKeys.includes(k)),
+      [],
+      'Every required key in firestore.rules must exist in create payload'
+    );
+    assert.deepEqual(
+      createKeys.filter((k) => !progHasOnly.includes(k)),
+      [],
+      'Create payload must not contain ghost keys outside hasOnly'
+    );
+    assert.deepEqual(
+      updateKeys.filter((k) => !updateAffected.includes(k)),
+      [],
+      'Update payload must only touch keys allowed in affectedKeys().hasOnly'
+    );
+
+    assert.equal(Number.isInteger(payload.xp), true);
+    assert.equal(payload.xp, 124);
+    assert.equal(payload.streak, 5);
+    assert.deepEqual(payload.masteredKanji, ['k1', 'k2']);
+    assert.equal(payload.profile.displayName, 'Ziedna Bro');
+    assert.match(payload.profile.avatarColor, /^#[0-9a-fA-F]{6}$/);
+  });
+
+  it('strips undefined in arrays, NaN/Infinity, reserved/empty keys, extra nested map keys, and non-map list elements', () => {
+    const state = createDefaultState('2026-12-06');
+    const dirty = state as unknown as Record<string, unknown>;
+    dirty.xp = Number.NaN;
+    dirty.srs = {
+      '': {id: '', due: '2026-12-06'},
+      __reserved__: {id: '__reserved__', due: '2026-12-06'},
+      k1: {
+        id: 'k1',
+        deck: 'kanji',
+        reps: 2,
+        interval: Number.POSITIVE_INFINITY,
+        ease: 2.5,
+        lapses: 0,
+        due: '2026-12-07',
+        lastReviewed: '2026-12-06',
+        lastRating: undefined,
+      },
+    };
+    dirty.accuracyHistory = [
+      null,
+      'bad-string',
+      {date: '2026-12-06', category: 'kanji', correct: 8, total: 10},
+    ];
+    dirty.customDecks = [
+      'corrupt-deck',
+      {
+        id: 'd1',
+        name: 'Deck',
+        description: '',
+        createdAt: '2026-12-06T00:00:00.000Z',
+        cards: [undefined, {id: 'c1', front: '漢', reading: 'かん', meaning: 'kanji', createdAt: '2026-12-06'}],
+      },
+    ];
+    dirty.examGoal = {
+      ...state.examGoal,
+      extra1: 1,
+      extra2: 2,
+      extra3: 3,
+      extra4: 4,
+      extra5: 5,
+      extra6: 6,
+    };
+    dirty.profile = {displayName: '   ', avatarColor: 'not-a-hex'};
+
+    const payload = buildMutableProgressPayload(state);
+    assert.equal(payload.xp, 0);
+    assert.equal('' in payload.srs, false);
+    assert.equal('__reserved__' in payload.srs, false);
+    assert.equal(payload.srs.k1.interval, 0);
+    assert.equal('lastRating' in payload.srs.k1, false);
+    assert.equal(payload.accuracyHistory.length, 1);
+    assert.equal(payload.customDecks.length, 1);
+    assert.equal(payload.customDecks[0].cards.length, 1);
+    assert.equal(Object.keys(payload.examGoal).length <= 10, true);
+    assert.equal(payload.profile.displayName, 'Pembelajar N2');
+    assert.equal(payload.profile.avatarColor, '#0284c7');
+  });
+
+  it('safely trims oldest verbose quizSessions if payload approaches 1 MiB Firestore cap', () => {
+    const state = createDefaultState('2026-12-06');
+    const bigAnswerText = 'あ'.repeat(400);
+    state.quizSessions = Array.from({length: 50}, (_, idx) => ({
+      id: `q_${idx}`,
+      dataset: 'kanji' as const,
+      scopeLabel: 'N2',
+      mode: 'k2m' as const,
+      correct: 10,
+      total: 10,
+      score: 100,
+      completedAt: `2026-12-06T00:${String(idx).padStart(2, '0')}:00.000Z`,
+      answers: Array.from({length: 12}, (__, aIdx) => ({
+        no: aIdx + 1,
+        itemId: `k${aIdx}`,
+        k: '漢字',
+        r: 'かんじ',
+        m: bigAnswerText,
+        model: 'k2m' as const,
+        prompt: bigAnswerText,
+        correctLabel: bigAnswerText,
+        chosenLabel: bigAnswerText,
+        isCorrect: true,
+      })),
+    }));
+
+    const inspection = inspectProgressPayload(state);
+    assert.equal(inspection.byteSize <= CLOUD_PAYLOAD_SAFE_MAX_BYTES, true);
+    assert.equal(inspection.truncatedFields.includes('quizSessions'), true);
+    assert.equal(inspection.payload.quizSessions.length >= 5, true);
+  });
+
+  it('preserves offline-marked mastered items when merging with existing cloud data on re-login', () => {
+    const localOffline = createDefaultState('2026-12-06');
+    localOffline.xp = 42;
+    localOffline.masteredKanji = ['k1', 'k2', 'k3'];
+    localOffline.profile = {displayName: 'Ziedna Bro', avatarColor: '#0284c7'};
+    localOffline.syncMeta = patchSyncMeta(
+      localOffline.syncMeta,
+      {touch: ['mk:k1', 'mk:k2', 'mk:k3', 'profile']},
+      1_796_500_000_000
+    );
+
+    const cloudExisting = createDefaultState('2026-12-01');
+    cloudExisting.xp = 320;
+    cloudExisting.masteredKanji = ['k1', 'k10', 'k11'];
+    cloudExisting.masteredKotoba = ['w5'];
+    cloudExisting.profile = {displayName: 'Ziedna Bro', avatarColor: '#0284c7'};
+
+    const merged = mergeAppStates(localOffline, cloudExisting);
+    assert.equal(merged.xp, 320);
+    assert.deepEqual(
+      [...merged.masteredKanji].sort(),
+      ['k1', 'k10', 'k11', 'k2', 'k3']
+    );
+    assert.deepEqual(merged.masteredKotoba, ['w5']);
+
+    const payload = buildMutableProgressPayload(merged);
+    assert.equal(payload.profile.displayName, 'Ziedna Bro');
+    assert.equal(payload.profile.avatarColor, '#0284c7');
+  });
+});
+
+describe('cloudSync — formatSyncError diagnostics', () => {
+  it('formats structured permission-denied FirestoreErrorInfo cleanly without leaking raw UID', () => {
+    const raw = JSON.stringify({
+      error: 'Missing or insufficient permissions.',
+      operationType: 'update',
+      path: 'users/abc123SECRETuid/progress/main',
+      authInfo: {userId: 'abc123SECRETuid'},
+    });
+    const formatted = formatSyncError(raw);
+    assert.ok(formatted);
+    assert.match(formatted.summary, /Izin tulis\/baca/i);
+    assert.equal(formatted.diagnostic, 'permission-denied · update users/{uid}/progress/main');
+    assert.equal(formatted.diagnostic?.includes('abc123SECRETuid'), false);
+  });
+
+  it('formats offline/unavailable errors with Brave Shields guidance', () => {
+    const raw = JSON.stringify({
+      error: 'Failed to get document because the client is offline.',
+      operationType: 'get',
+      path: 'users/uid123',
+      authInfo: {userId: 'uid123'},
+    });
+    const formatted = formatSyncError(raw);
+    assert.ok(formatted);
+    assert.match(formatted.summary, /Tidak dapat menjangkau/i);
+    assert.match(formatted.hint, /Brave Shields/i);
+    assert.equal(formatted.diagnostic, 'network/offline · get users/{uid}');
+  });
+
+  it('formats Firestore quota exceeded errors accurately', () => {
+    const raw = JSON.stringify({
+      error: 'Quota exceeded for quota metric Free daily write units per project.',
+      operationType: 'update',
+      path: 'users/uid123/progress/main',
+    });
+    const formatted = formatSyncError(raw);
+    assert.ok(formatted);
+    assert.match(formatted.summary, /Kuota harian Firestore/i);
+    assert.match(formatted.hint, /Pacific/i);
+  });
+
+  it('returns null when syncError is null', () => {
+    assert.equal(formatSyncError(null), null);
+  });
+});

@@ -29,6 +29,7 @@ import type {ToastMessage} from '../hooks/useToast';
 import type {CloudSyncStatus} from '../hooks/useFirebaseSync';
 import {DOKKAI_PASSAGES, KANJI_VOCAB, KOTOBA_LIST, ONOMATOPOEIA_LIST} from '../data';
 import {sanitizeRubyHtml} from '../utils/ruby';
+import {formatSyncError} from '../utils/cloudSync';
 
 export function RubyText({
   html,
@@ -819,11 +820,24 @@ export function ProfileModal({
                 </div>
               </div>
 
-              {syncError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-                  Sinkronisasi mengalami kendala. Progres lokal tetap aman dan akan dicoba lagi.
-                </div>
-              )}
+              {(() => {
+                const formattedError = formatSyncError(syncError);
+                if (!formattedError) return null;
+                return (
+                  <div
+                    role="alert"
+                    className="space-y-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+                  >
+                    <div className="font-semibold">{formattedError.summary}</div>
+                    <p className="leading-relaxed opacity-90">{formattedError.hint}</p>
+                    {formattedError.diagnostic && (
+                      <div className="truncate pt-0.5 font-mono text-[10px] opacity-75">
+                        Detail: {formattedError.diagnostic}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="flex gap-2">
                 <button

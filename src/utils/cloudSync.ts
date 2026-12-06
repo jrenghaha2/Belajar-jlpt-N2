@@ -1,27 +1,49 @@
 import type {User} from 'firebase/auth';
 import type {Unsubscribe} from 'firebase/firestore';
 import {getFirebaseServices, handleFirestoreError, OperationType} from '../firebase';
-import type {AppState, UserProfile} from '../types';
+import type {AppState, DiagnosticResult, UserProfile} from '../types';
 import {sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
 import {validateAndNormalizeState} from './storage';
 import {sanitizeSyncMeta} from './syncMerge';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const RESERVED_FIRESTORE_KEY_RE = /^__.*__$/;
 
 function clampInt(val: number, min: number, max: number): number {
-  if (!Number.isFinite(val)) return min;
+  if (typeof val !== 'number' || !Number.isFinite(val)) return min;
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
-function stripUndefined<T>(value: T): T {
+function finiteOr(val: unknown, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+}
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return val !== null && typeof val === 'object' && !Array.isArray(val);
+}
+
+function isSafeFirestoreKey(key: string): boolean {
+  return key.length > 0 && key.length <= 128 && !RESERVED_FIRESTORE_KEY_RE.test(key);
+}
+
+function sanitizeFirestoreValue<T>(value: T): T {
+  if (typeof value === 'number') {
+    return (Number.isFinite(value) ? value : 0) as unknown as T;
+  }
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
-    return value.map((item) => stripUndefined(item)) as unknown as T;
+    const out: unknown[] = [];
+    for (const item of value) {
+      if (item !== undefined) {
+        out.push(sanitizeFirestoreValue(item));
+      }
+    }
+    return out as unknown as T;
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (v !== undefined) {
-      out[k] = stripUndefined(v);
+    if (v !== undefined && isSafeFirestoreKey(k)) {
+      out[k] = sanitizeFirestoreValue(v);
     }
   }
   return out as T;
@@ -43,9 +65,11 @@ function sanitizeProfileFields(
 }
 
 export const CLOUD_PAYLOAD_WARN_BYTES = 800_000;
+export const CLOUD_PAYLOAD_SAFE_MAX_BYTES = 960_000;
 export const CLOUD_PAYLOAD_MAX_BYTES = 1_048_576;
 
-function sanitizeBoundedStringList(arr: string[], maxItems: number): string[] {
+function sanitizeBoundedStringList(arr: unknown, maxItems: number): string[] {
+  if (!Array.isArray(arr)) return [];
   const out: string[] = [];
   for (const item of arr) {
     if (typeof item !== 'string') continue;
@@ -57,13 +81,57 @@ function sanitizeBoundedStringList(arr: string[], maxItems: number): string[] {
   return out;
 }
 
+function sanitizeMapList<T>(arr: unknown, maxItems: number, takeFromEnd: boolean): T[] {
+  if (!Array.isArray(arr)) return [];
+  const filtered = arr.filter(isPlainRecord);
+  const sliced = takeFromEnd ? filtered.slice(-maxItems) : filtered.slice(0, maxItems);
+  return sliced.map((entry) => sanitizeFirestoreValue(entry)) as unknown as T[];
+}
+
+function sanitizeDiagnostic(raw: DiagnosticResult | null | undefined): DiagnosticResult | null {
+  if (!isPlainRecord(raw)) return null;
+  const byCatRaw: Record<string, unknown> = isPlainRecord(raw.byCategory) ? raw.byCategory : {};
+  const cats = ['n3k', 'n3v', 'n3g', 'n2k', 'n2v', 'n2g'] as const;
+  const byCategory = {} as DiagnosticResult['byCategory'];
+  for (const cat of cats) {
+    const entry = isPlainRecord(byCatRaw[cat]) ? byCatRaw[cat] : {};
+    byCategory[cat] = {
+      correct: clampInt(finiteOr(entry.correct, 0), 0, 1000),
+      total: clampInt(finiteOr(entry.total, 0), 0, 1000),
+    };
+  }
+  return {
+    date: typeof raw.date === 'string' ? raw.date.slice(0, 40) : '',
+    totalCorrect: clampInt(finiteOr(raw.totalCorrect, 0), 0, 1000),
+    totalQuestions: clampInt(finiteOr(raw.totalQuestions, 0), 0, 1000),
+    byCategory,
+    weakTags: sanitizeBoundedStringList(raw.weakTags, 30),
+  };
+}
+
 /**
  * Enforces every schema & volumetric bound declared in firebase-blueprint.json
  * and firestore.rules before any outgoing write.
  */
 export function buildMutableProgressPayload(state: AppState) {
-  const srsEntries = Object.entries(state.srs).slice(0, 3000);
-  const activityEntries = Object.entries(state.activity).slice(-1000);
+  const srsEntries = Object.entries(state.srs || {})
+    .filter(([k, v]) => isSafeFirestoreKey(k) && isPlainRecord(v))
+    .slice(0, 3000)
+    .map(([k, v]) => [k, sanitizeFirestoreValue(v)] as const);
+
+  const activityEntries = Object.entries(state.activity || {})
+    .filter(([k, v]) => isSafeFirestoreKey(k) && isPlainRecord(v))
+    .slice(-1000)
+    .map(([k, v]) => [
+      k,
+      {
+        date: typeof v.date === 'string' ? v.date.slice(0, 20) : k.slice(0, 20),
+        reviews: clampInt(finiteOr(v.reviews, 0), 0, 100_000),
+        newCards: clampInt(finiteOr(v.newCards, 0), 0, 100_000),
+        xp: clampInt(finiteOr(v.xp, 0), 0, 1_000_000),
+        quizzes: clampInt(finiteOr(v.quizzes, 0), 0, 100_000),
+      },
+    ] as const);
 
   const safeDisplayName =
     (state.profile?.displayName || 'Pembelajar N2').trim().slice(0, 60) || 'Pembelajar N2';
@@ -71,7 +139,41 @@ export function buildMutableProgressPayload(state: AppState) {
     ? state.profile.avatarColor
     : '#0284c7';
 
-  return stripUndefined({
+  const safeExamGoal = {
+    targetLevel: state.examGoal?.targetLevel === 'N3' ? 'N3' : 'N2',
+    examDate: String(state.examGoal?.examDate || '').slice(0, 20),
+    dailyCardGoal: clampInt(finiteOr(state.examGoal?.dailyCardGoal, 25), 5, 300),
+    newCardsPerDay: clampInt(finiteOr(state.examGoal?.newCardsPerDay, 15), 1, 100),
+    weeklyDaysGoal: clampInt(finiteOr(state.examGoal?.weeklyDaysGoal, 5), 1, 7),
+    weeklyXpGoal: clampInt(finiteOr(state.examGoal?.weeklyXpGoal, 500), 50, 50_000),
+  };
+
+  const safeReminder = {
+    enabled: Boolean(state.reminder?.enabled),
+    time:
+      typeof state.reminder?.time === 'string' && /^\d{2}:\d{2}$/.test(state.reminder.time)
+        ? state.reminder.time
+        : '20:00',
+    ...(typeof state.reminder?.lastNotifiedDate === 'string' && state.reminder.lastNotifiedDate
+      ? {lastNotifiedDate: state.reminder.lastNotifiedDate.slice(0, 20)}
+      : {}),
+  };
+
+  const safeFurigana = {
+    flashcards: state.furigana?.flashcards !== undefined ? Boolean(state.furigana.flashcards) : true,
+    examples: state.furigana?.examples !== undefined ? Boolean(state.furigana.examples) : true,
+    dokkai: state.furigana?.dokkai !== undefined ? Boolean(state.furigana.dokkai) : true,
+    quiz: state.furigana?.quiz !== undefined ? Boolean(state.furigana.quiz) : true,
+  };
+
+  const safeRecords = {
+    bestDailyReviews: clampInt(finiteOr(state.records?.bestDailyReviews, 0), 0, 1_000_000),
+    bestMockScore: clampInt(finiteOr(state.records?.bestMockScore, 0), 0, 180),
+    bestQuizAccuracy: clampInt(finiteOr(state.records?.bestQuizAccuracy, 0), 0, 100),
+    totalSessions: clampInt(finiteOr(state.records?.totalSessions, 0), 0, 1_000_000),
+  };
+
+  return sanitizeFirestoreValue({
     xp: clampInt(state.xp, 0, 10_000_000),
     streak: clampInt(state.streak, 0, 10_000),
     bestStreak: clampInt(state.bestStreak, 0, 10_000),
@@ -87,21 +189,25 @@ export function buildMutableProgressPayload(state: AppState) {
     completedDokkai: sanitizeBoundedStringList(state.completedDokkai, 200),
     completedListening: sanitizeBoundedStringList(state.completedListening, 200),
     activity: Object.fromEntries(activityEntries),
-    accuracyHistory: state.accuracyHistory.slice(-300),
-    quizSessions: state.quizSessions.slice(-50),
-    mockHistory: state.mockHistory.slice(-50),
-    lastDiagnostic: state.lastDiagnostic ? stripUndefined(state.lastDiagnostic) : null,
-    customDecks: state.customDecks.slice(0, 50),
+    accuracyHistory: sanitizeMapList<AppState['accuracyHistory'][number]>(
+      state.accuracyHistory,
+      300,
+      true
+    ),
+    quizSessions: sanitizeMapList<AppState['quizSessions'][number]>(state.quizSessions, 50, true),
+    mockHistory: sanitizeMapList<AppState['mockHistory'][number]>(state.mockHistory, 50, true),
+    lastDiagnostic: sanitizeDiagnostic(state.lastDiagnostic),
+    customDecks: sanitizeMapList<AppState['customDecks'][number]>(state.customDecks, 50, false),
     cardNotes: sanitizeCardNotes(state.cardNotes),
     mistakeBank: sanitizeMistakeBank(state.mistakeBank),
-    examGoal: stripUndefined(state.examGoal),
-    reminder: stripUndefined(state.reminder),
-    furigana: stripUndefined(state.furigana),
+    examGoal: safeExamGoal,
+    reminder: safeReminder,
+    furigana: safeFurigana,
     profile: {
       displayName: safeDisplayName,
       avatarColor: safeAvatarColor,
     },
-    records: stripUndefined(state.records),
+    records: safeRecords,
     syncMeta: sanitizeSyncMeta(state.syncMeta),
   });
 }
@@ -113,32 +219,46 @@ export interface ProgressPayloadInspection {
   nearLimit: boolean;
 }
 
+function measurePayloadBytes(payload: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(payload)).length;
+}
+
 /**
  * Inspects the outgoing Firestore progress snapshot for byte-size headroom (1 MiB limit)
  * and whether any local collections exceeded volumetric caps.
+ * If the serialized payload exceeds CLOUD_PAYLOAD_SAFE_MAX_BYTES, safely trims oldest
+ * verbose quizSessions logs so the Firestore write does not fail with a 1 MiB error.
  */
 export function inspectProgressPayload(state: AppState): ProgressPayloadInspection {
   const payload = buildMutableProgressPayload(state);
   const truncatedFields: string[] = [];
 
-  if (Object.keys(state.srs).length > 3000) truncatedFields.push('srs');
-  if (Object.keys(state.activity).length > 1000) truncatedFields.push('activity');
-  if (state.masteredKanji.length > 2000) truncatedFields.push('masteredKanji');
-  if (state.hardKanji.length > 2000) truncatedFields.push('hardKanji');
-  if (state.masteredKotoba.length > 2000) truncatedFields.push('masteredKotoba');
-  if (state.hardKotoba.length > 2000) truncatedFields.push('hardKotoba');
-  if (state.learnedBunpou.length > 500) truncatedFields.push('learnedBunpou');
-  if (state.completedDokkai.length > 200) truncatedFields.push('completedDokkai');
-  if (state.completedListening.length > 200) truncatedFields.push('completedListening');
-  if (state.accuracyHistory.length > 300) truncatedFields.push('accuracyHistory');
-  if (state.quizSessions.length > 50) truncatedFields.push('quizSessions');
-  if (state.mockHistory.length > 50) truncatedFields.push('mockHistory');
-  if (state.customDecks.length > 50) truncatedFields.push('customDecks');
-  if (Object.keys(state.cardNotes).length > 1500) truncatedFields.push('cardNotes');
-  if (state.mistakeBank.length > 150) truncatedFields.push('mistakeBank');
+  if (Object.keys(state.srs || {}).length > 3000) truncatedFields.push('srs');
+  if (Object.keys(state.activity || {}).length > 1000) truncatedFields.push('activity');
+  if ((state.masteredKanji || []).length > 2000) truncatedFields.push('masteredKanji');
+  if ((state.hardKanji || []).length > 2000) truncatedFields.push('hardKanji');
+  if ((state.masteredKotoba || []).length > 2000) truncatedFields.push('masteredKotoba');
+  if ((state.hardKotoba || []).length > 2000) truncatedFields.push('hardKotoba');
+  if ((state.learnedBunpou || []).length > 500) truncatedFields.push('learnedBunpou');
+  if ((state.completedDokkai || []).length > 200) truncatedFields.push('completedDokkai');
+  if ((state.completedListening || []).length > 200) truncatedFields.push('completedListening');
+  if ((state.accuracyHistory || []).length > 300) truncatedFields.push('accuracyHistory');
+  if ((state.quizSessions || []).length > 50) truncatedFields.push('quizSessions');
+  if ((state.mockHistory || []).length > 50) truncatedFields.push('mockHistory');
+  if ((state.customDecks || []).length > 50) truncatedFields.push('customDecks');
+  if (Object.keys(state.cardNotes || {}).length > 1500) truncatedFields.push('cardNotes');
+  if ((state.mistakeBank || []).length > 150) truncatedFields.push('mistakeBank');
 
-  const serialized = JSON.stringify(payload);
-  const byteSize = new TextEncoder().encode(serialized).length;
+  let byteSize = measurePayloadBytes(payload);
+  if (byteSize > CLOUD_PAYLOAD_SAFE_MAX_BYTES && payload.quizSessions.length > 5) {
+    while (byteSize > CLOUD_PAYLOAD_SAFE_MAX_BYTES && payload.quizSessions.length > 5) {
+      payload.quizSessions = payload.quizSessions.slice(Math.ceil(payload.quizSessions.length / 2));
+      byteSize = measurePayloadBytes(payload);
+    }
+    if (!truncatedFields.includes('quizSessions')) {
+      truncatedFields.push('quizSessions');
+    }
+  }
 
   return {
     payload,
@@ -148,41 +268,188 @@ export function inspectProgressPayload(state: AppState): ProgressPayloadInspecti
   };
 }
 
+function getFirestoreErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+    return error.code.toLowerCase();
+  }
+  if (error instanceof Error) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes('not-found') || msg.includes('no document to update')) return 'not-found';
+    if (msg.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+      return 'permission-denied';
+    }
+    if (msg.includes('already-exists')) return 'already-exists';
+    if (msg.includes('unavailable') || msg.includes('offline')) return 'unavailable';
+    if (msg.includes('resource-exhausted') || msg.includes('quota')) return 'resource-exhausted';
+    if (msg.includes('invalid-argument')) return 'invalid-argument';
+    if (msg.includes('unauthenticated')) return 'unauthenticated';
+  }
+  return '';
+}
+
+export interface FormattedSyncError {
+  summary: string;
+  hint: string;
+  diagnostic?: string;
+}
+
+/**
+ * Parses a raw syncError string (usually JSON from handleFirestoreError) into
+ * actionable Indonesian user copy plus a compact diagnostic badge for troubleshooting.
+ */
+export function formatSyncError(rawError: string | null): FormattedSyncError | null {
+  if (!rawError) return null;
+
+  let rawMessage = rawError;
+  let op = '';
+  let path = '';
+
+  try {
+    const parsed = JSON.parse(rawError) as {
+      error?: string;
+      operationType?: string;
+      path?: string | null;
+    };
+    if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
+      rawMessage = parsed.error;
+      op = typeof parsed.operationType === 'string' ? parsed.operationType : '';
+      path = typeof parsed.path === 'string' ? parsed.path : '';
+    }
+  } catch {
+    // Plain string error
+  }
+
+  const lower = rawMessage.toLowerCase();
+  const shortPath = path
+    ? path.replace(/^users\/[^/]+/, 'users/{uid}')
+    : '';
+  const diagParts = [op, shortPath].filter(Boolean);
+
+  if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+    return {
+      summary: 'Kuota harian Firestore sementara penuh.',
+      hint: 'Progres lokal tetap aman. Kuota free-tier akan reset otomatis keesokan hari (tengah malam Pacific).',
+      diagnostic: diagParts.length > 0 ? `quota · ${diagParts.join(' ')}` : 'resource-exhausted',
+    };
+  }
+
+  if (
+    lower.includes('offline') ||
+    lower.includes('unavailable') ||
+    lower.includes('network') ||
+    lower.includes('failed to get document') ||
+    lower.includes('could not reach cloud firestore')
+  ) {
+    return {
+      summary: 'Tidak dapat menjangkau server Cloud Firestore.',
+      hint: 'Periksa koneksi internet. Jika memakai Brave Browser, coba nonaktifkan Brave Shields khusus situs ini lalu tekan Sync Sekarang.',
+      diagnostic: diagParts.length > 0 ? `network/offline · ${diagParts.join(' ')}` : 'unavailable',
+    };
+  }
+
+  if (lower.includes('unauthenticated') || lower.includes('auth/')) {
+    return {
+      summary: 'Sesi login Google belum tersambung penuh ke Firestore.',
+      hint: 'Tekan Sync Sekarang. Jika masih gagal, keluar lalu login ulang dengan Google.',
+      diagnostic: diagParts.length > 0 ? `unauthenticated · ${diagParts.join(' ')}` : 'unauthenticated',
+    };
+  }
+
+  if (lower.includes('exceeds maximum size') || lower.includes('invalid-argument')) {
+    return {
+      summary: 'Format atau ukuran data lokal ditolak oleh Cloud Firestore.',
+      hint: 'Progres lokal tetap aman. Ekspor Backup JSON sebagai cadangan lalu tekan Sync Sekarang.',
+      diagnostic: diagParts.length > 0 ? `invalid-argument · ${diagParts.join(' ')}` : 'invalid-argument',
+    };
+  }
+
+  if (lower.includes('permission') || lower.includes('insufficient')) {
+    return {
+      summary: 'Izin tulis/baca ke Cloud Firestore ditolak.',
+      hint: 'Pastikan akun Google terverifikasi dan tekan Sync Sekarang. Jika tetap gagal, coba keluar lalu login ulang.',
+      diagnostic: diagParts.length > 0 ? `permission-denied · ${diagParts.join(' ')}` : 'permission-denied',
+    };
+  }
+
+  return {
+    summary: 'Sinkronisasi mengalami kendala sementara.',
+    hint: 'Progres lokal tetap aman di perangkat ini. Tekan Sync Sekarang untuk mencoba lagi.',
+    diagnostic:
+      diagParts.length > 0
+        ? `${diagParts.join(' ')} · ${rawMessage.slice(0, 80)}`
+        : rawMessage.slice(0, 100),
+  };
+}
+
 export async function ensureUserProfileDoc(user: User, profile: UserProfile): Promise<void> {
-  const [{db, auth}, {doc, getDoc, serverTimestamp, setDoc, updateDoc}] = await Promise.all([
-    getFirebaseServices(),
-    import('firebase/firestore'),
-  ]);
+  const [
+    {db, auth},
+    {doc, getDoc, getDocFromServer, serverTimestamp, setDoc, updateDoc},
+  ] = await Promise.all([getFirebaseServices(), import('firebase/firestore')]);
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   const fields = sanitizeProfileFields(user, profile);
 
   let exists = false;
   try {
-    const snap = await getDoc(ref);
+    let snap = await getDoc(ref);
+    if (!snap.exists() && snap.metadata.fromCache) {
+      try {
+        snap = await getDocFromServer(ref);
+      } catch {
+        // Fall through to normal write path if offline
+      }
+    }
     exists = snap.exists();
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path, auth);
   }
 
+  const createPayload = {
+    uid: user.uid,
+    ...fields,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  const updatePayload = {
+    ...fields,
+    updatedAt: serverTimestamp(),
+  };
+
   if (!exists) {
     try {
-      await setDoc(ref, {
-        uid: user.uid,
-        ...fields,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(ref, createPayload);
+      return;
     } catch (error) {
+      const code = getFirestoreErrorCode(error);
+      // Recover if doc actually existed on server (stale cache caused setDoc -> createdAt mismatch)
+      if (code === 'permission-denied' || code === 'already-exists') {
+        try {
+          const serverSnap = await getDocFromServer(ref);
+          if (serverSnap.exists()) {
+            await updateDoc(ref, updatePayload);
+            return;
+          }
+        } catch {
+          // Fall through and surface original error
+        }
+      }
       handleFirestoreError(error, OperationType.CREATE, path, auth);
     }
   } else {
     try {
-      await updateDoc(ref, {
-        ...fields,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(ref, updatePayload);
+      return;
     } catch (error) {
+      const code = getFirestoreErrorCode(error);
+      if (code === 'not-found') {
+        try {
+          await setDoc(ref, createPayload);
+          return;
+        } catch (createErr) {
+          handleFirestoreError(createErr, OperationType.CREATE, path, auth);
+        }
+      }
       handleFirestoreError(error, OperationType.UPDATE, path, auth);
     }
   }
@@ -191,14 +458,17 @@ export async function ensureUserProfileDoc(user: User, profile: UserProfile): Pr
 export async function pullCloudProgress(
   uid: string
 ): Promise<{exists: boolean; state: AppState | null}> {
-  const [{db, auth}, {doc, getDoc}] = await Promise.all([
+  const [{db, auth}, {doc, getDoc, getDocFromServer}] = await Promise.all([
     getFirebaseServices(),
     import('firebase/firestore'),
   ]);
   const path = `users/${uid}/progress/main`;
   const ref = doc(db, 'users', uid, 'progress', 'main');
   try {
-    const snap = await getDoc(ref);
+    let snap = await getDoc(ref);
+    if (!snap.exists() && snap.metadata.fromCache) {
+      snap = await getDocFromServer(ref);
+    }
     if (!snap.exists()) {
       return {exists: false, state: null};
     }
@@ -220,10 +490,10 @@ export async function pushCloudProgress(
   state: AppState,
   docExistsHint?: boolean
 ): Promise<PushCloudProgressResult> {
-  const [{db, auth}, {doc, getDoc, serverTimestamp, setDoc, updateDoc}] = await Promise.all([
-    getFirebaseServices(),
-    import('firebase/firestore'),
-  ]);
+  const [
+    {db, auth},
+    {doc, getDoc, getDocFromServer, serverTimestamp, setDoc, updateDoc},
+  ] = await Promise.all([getFirebaseServices(), import('firebase/firestore')]);
   const path = `users/${uid}/progress/main`;
   const ref = doc(db, 'users', uid, 'progress', 'main');
   const inspection = inspectProgressPayload(state);
@@ -232,32 +502,71 @@ export async function pushCloudProgress(
   let exists = docExistsHint;
   if (exists === undefined) {
     try {
-      const snap = await getDoc(ref);
+      let snap = await getDoc(ref);
+      if (!snap.exists() && snap.metadata.fromCache) {
+        try {
+          snap = await getDocFromServer(ref);
+        } catch {
+          // Proceed with cached answer if server unreachable
+        }
+      }
       exists = snap.exists();
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, path, auth);
     }
   }
 
+  const createPayload = {
+    ownerId: uid,
+    version: 2,
+    ...mutableFields,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  const updatePayload = {
+    ...mutableFields,
+    updatedAt: serverTimestamp(),
+  };
+
   if (!exists) {
     try {
-      await setDoc(ref, {
-        ownerId: uid,
-        version: 2,
-        ...mutableFields,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(ref, createPayload);
     } catch (error) {
+      const code = getFirestoreErrorCode(error);
+      if (code === 'permission-denied' || code === 'already-exists') {
+        try {
+          const serverSnap = await getDocFromServer(ref);
+          if (serverSnap.exists()) {
+            await updateDoc(ref, updatePayload);
+            return {
+              byteSize: inspection.byteSize,
+              truncatedFields: inspection.truncatedFields,
+              nearLimit: inspection.nearLimit,
+            };
+          }
+        } catch {
+          // Fall through to report structured error
+        }
+      }
       handleFirestoreError(error, OperationType.CREATE, path, auth);
     }
   } else {
     try {
-      await updateDoc(ref, {
-        ...mutableFields,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(ref, updatePayload);
     } catch (error) {
+      const code = getFirestoreErrorCode(error);
+      if (code === 'not-found') {
+        try {
+          await setDoc(ref, createPayload);
+          return {
+            byteSize: inspection.byteSize,
+            truncatedFields: inspection.truncatedFields,
+            nearLimit: inspection.nearLimit,
+          };
+        } catch (createErr) {
+          handleFirestoreError(createErr, OperationType.CREATE, path, auth);
+        }
+      }
       handleFirestoreError(error, OperationType.UPDATE, path, auth);
     }
   }

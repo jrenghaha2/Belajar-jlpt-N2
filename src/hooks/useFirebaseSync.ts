@@ -16,6 +16,14 @@ import {mergeAppStates} from '../utils/storage';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
+async function ensureAuthTokenReady(activeUser: User): Promise<void> {
+  try {
+    await activeUser.getIdToken();
+  } catch {
+    // Allow Firestore call to surface concrete offline/auth error if token fetch fails
+  }
+}
+
 export function useFirebaseSync({
   state,
   applySyncedState,
@@ -32,6 +40,11 @@ export function useFirebaseSync({
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [liveAttachNonce, setLiveAttachNonce] = useState<number>(0);
+
+  const userUid = user?.uid ?? null;
+  const userRef = useRef<User | null>(user);
+  userRef.current = user;
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -43,11 +56,14 @@ export function useFirebaseSync({
   applySyncedRef.current = applySyncedState;
 
   const hydratedUidRef = useRef<string | null>(null);
+  const profileDocEnsuredUidRef = useRef<string | null>(null);
+  const snapshotActiveUidRef = useRef<string | null>(null);
   const cloudDocExistsRef = useRef<boolean>(false);
   const lastPushedSigRef = useRef<string>('');
   const lastSyncedProfileSigRef = useRef<string>('');
   const payloadWarnedRef = useRef<boolean>(false);
   const suppressNextPushRef = useRef<boolean>(false);
+  const manualSyncInFlightRef = useRef<boolean>(false);
 
   const warnIfPayloadConstrained = useCallback(
     (res: {byteSize: number; truncatedFields: string[]; nearLimit: boolean}) => {
@@ -85,11 +101,26 @@ export function useFirebaseSync({
         ]);
         if (cancelled) return;
         unsub = onAuthStateChanged(auth, (nextUser) => {
-          setUser(nextUser);
+          setUser((prev) => {
+            // Preserve stable state when the same UID re-emits right after signInWithPopup
+            if (
+              prev &&
+              nextUser &&
+              prev.uid === nextUser.uid &&
+              prev.email === nextUser.email &&
+              prev.displayName === nextUser.displayName &&
+              prev.photoURL === nextUser.photoURL
+            ) {
+              return prev;
+            }
+            return nextUser;
+          });
           setAuthReady(true);
           setCloudSessionHint(Boolean(nextUser));
           if (!nextUser) {
             hydratedUidRef.current = null;
+            profileDocEnsuredUidRef.current = null;
+            snapshotActiveUidRef.current = null;
             cloudDocExistsRef.current = false;
             lastPushedSigRef.current = '';
             lastSyncedProfileSigRef.current = '';
@@ -111,30 +142,82 @@ export function useFirebaseSync({
     };
   }, [sdkActivated]);
 
-  // Initial pull/merge + real-time listener once authenticated
+  // Initial pull/merge + real-time listener keyed on primitive userUid (prevents popup/auth-event races)
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !userUid) return;
+
+    const activeUser = userRef.current;
+    if (!activeUser || activeUser.uid !== userUid) return;
 
     let cancelled = false;
     let unsubSnapshot: (() => void) | null = null;
 
+    const attachLiveListener = async (uid: string) => {
+      const unsub = await subscribeCloudProgress(
+        uid,
+        (remoteState) => {
+          if (cancelled) return;
+          const combined = mergeAppStates(stateRef.current, remoteState);
+          const sig = JSON.stringify(combined);
+          if (sig !== JSON.stringify(stateRef.current)) {
+            suppressNextPushRef.current = true;
+            lastPushedSigRef.current = sig;
+            applySyncedRef.current(combined);
+            setLastSyncedAt(new Date().toISOString());
+          }
+        },
+        (err) => {
+          if (cancelled) return;
+          const msg = err instanceof Error ? err.message : 'Gagal menerima update cloud.';
+          setSyncError(msg);
+          setSyncStatus('error');
+        }
+      );
+      if (cancelled) {
+        unsub();
+      } else {
+        unsubSnapshot = unsub;
+        snapshotActiveUidRef.current = uid;
+      }
+    };
+
     const bootstrapSync = async () => {
+      // If already hydrated via manual syncNow, only attach the missing live listener
+      if (hydratedUidRef.current === userUid && snapshotActiveUidRef.current !== userUid) {
+        try {
+          await ensureAuthTokenReady(activeUser);
+          if (!cancelled) {
+            await attachLiveListener(userUid);
+          }
+        } catch (err) {
+          if (cancelled) return;
+          const msg = err instanceof Error ? err.message : 'Gagal menerima update cloud.';
+          setSyncError(msg);
+          setSyncStatus('error');
+        }
+        return;
+      }
+
       setSyncStatus('syncing');
       setSyncError(null);
       try {
+        await ensureAuthTokenReady(activeUser);
+        if (cancelled) return;
+
         const localCurrent = stateRef.current;
         const effectiveProfile =
-          localCurrent.profile.displayName === 'Pembelajar N2' && user.displayName
-            ? {...localCurrent.profile, displayName: user.displayName.slice(0, 60)}
+          localCurrent.profile.displayName === 'Pembelajar N2' && activeUser.displayName
+            ? {...localCurrent.profile, displayName: activeUser.displayName.slice(0, 60)}
             : localCurrent.profile;
 
         // 1. Ensure parent /users/{uid} exists before accessing /progress/main (Master Gate)
-        await ensureUserProfileDoc(user, effectiveProfile);
+        await ensureUserProfileDoc(activeUser, effectiveProfile);
+        profileDocEnsuredUidRef.current = activeUser.uid;
         lastSyncedProfileSigRef.current = JSON.stringify(effectiveProfile);
         if (cancelled) return;
 
         // 2. Pull existing cloud progress
-        const pulled = await pullCloudProgress(user.uid);
+        const pulled = await pullCloudProgress(activeUser.uid);
         if (cancelled) return;
 
         let merged: AppState;
@@ -153,42 +236,18 @@ export function useFirebaseSync({
         applySyncedRef.current(merged);
 
         // 3. Push merged state so both local & cloud hold the complete combined progress
-        const pushRes = await pushCloudProgress(user.uid, merged, cloudDocExistsRef.current);
+        const pushRes = await pushCloudProgress(activeUser.uid, merged, cloudDocExistsRef.current);
         if (cancelled) return;
         warnIfPayloadConstrained(pushRes);
 
         cloudDocExistsRef.current = true;
-        hydratedUidRef.current = user.uid;
+        hydratedUidRef.current = activeUser.uid;
         lastPushedSigRef.current = JSON.stringify(merged);
         setLastSyncedAt(new Date().toISOString());
         setSyncStatus('synced');
 
         // 4. Subscribe for live updates from other devices
-        const unsub = await subscribeCloudProgress(
-          user.uid,
-          (remoteState) => {
-            if (cancelled) return;
-            const combined = mergeAppStates(stateRef.current, remoteState);
-            const sig = JSON.stringify(combined);
-            if (sig !== JSON.stringify(stateRef.current)) {
-              suppressNextPushRef.current = true;
-              lastPushedSigRef.current = sig;
-              applySyncedRef.current(combined);
-              setLastSyncedAt(new Date().toISOString());
-            }
-          },
-          (err) => {
-            if (cancelled) return;
-            const msg = err instanceof Error ? err.message : 'Gagal menerima update cloud.';
-            setSyncError(msg);
-            setSyncStatus('error');
-          }
-        );
-        if (cancelled) {
-          unsub();
-        } else {
-          unsubSnapshot = unsub;
-        }
+        await attachLiveListener(activeUser.uid);
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi dengan Firebase.';
@@ -202,13 +261,16 @@ export function useFirebaseSync({
 
     return () => {
       cancelled = true;
+      if (snapshotActiveUidRef.current === userUid) {
+        snapshotActiveUidRef.current = null;
+      }
       if (unsubSnapshot) unsubSnapshot();
     };
-  }, [authReady, user]);
+  }, [authReady, userUid, liveAttachNonce, warnIfPayloadConstrained]);
 
   // Debounced auto-push whenever local progress changes while authenticated
   useEffect(() => {
-    if (!authReady || !user || hydratedUidRef.current !== user.uid) return;
+    if (!authReady || !userUid || hydratedUidRef.current !== userUid) return;
 
     const currentSig = JSON.stringify(state);
     if (suppressNextPushRef.current) {
@@ -219,16 +281,23 @@ export function useFirebaseSync({
     if (currentSig === lastPushedSigRef.current) return;
 
     const timer = window.setTimeout(async () => {
+      const activeUser = userRef.current;
+      if (!activeUser || activeUser.uid !== userUid) return;
+
       setSyncStatus('syncing');
       setSyncError(null);
       try {
         const currentProfileSig = JSON.stringify(stateRef.current.profile);
-        if (currentProfileSig !== lastSyncedProfileSigRef.current) {
-          await ensureUserProfileDoc(user, stateRef.current.profile);
+        if (
+          profileDocEnsuredUidRef.current !== activeUser.uid ||
+          currentProfileSig !== lastSyncedProfileSigRef.current
+        ) {
+          await ensureUserProfileDoc(activeUser, stateRef.current.profile);
+          profileDocEnsuredUidRef.current = activeUser.uid;
           lastSyncedProfileSigRef.current = currentProfileSig;
         }
         const pushRes = await pushCloudProgress(
-          user.uid,
+          activeUser.uid,
           stateRef.current,
           cloudDocExistsRef.current
         );
@@ -245,7 +314,7 @@ export function useFirebaseSync({
     }, 1200);
 
     return () => window.clearTimeout(timer);
-  }, [authReady, user, state, warnIfPayloadConstrained]);
+  }, [authReady, userUid, state, warnIfPayloadConstrained]);
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -256,7 +325,9 @@ export function useFirebaseSync({
         import('firebase/auth'),
       ]);
       const cred = await signInWithPopup(auth, googleProvider);
+      await ensureAuthTokenReady(cred.user);
       setCloudSessionHint(true);
+      userRef.current = cred.user;
       setUser(cred.user);
       setAuthReady(true);
       notifyRef.current(
@@ -294,36 +365,63 @@ export function useFirebaseSync({
   }, []);
 
   const syncNow = useCallback(async () => {
-    if (!user) return;
+    const activeUser = userRef.current;
+    if (!activeUser || manualSyncInFlightRef.current) return;
+    manualSyncInFlightRef.current = true;
     setSyncStatus('syncing');
     setSyncError(null);
     try {
-      const currentProfileSig = JSON.stringify(stateRef.current.profile);
-      if (currentProfileSig !== lastSyncedProfileSigRef.current) {
-        await ensureUserProfileDoc(user, stateRef.current.profile);
+      await ensureAuthTokenReady(activeUser);
+
+      const localCurrent = stateRef.current;
+      const effectiveProfile =
+        localCurrent.profile.displayName === 'Pembelajar N2' && activeUser.displayName
+          ? {...localCurrent.profile, displayName: activeUser.displayName.slice(0, 60)}
+          : localCurrent.profile;
+
+      const currentProfileSig = JSON.stringify(effectiveProfile);
+      if (
+        profileDocEnsuredUidRef.current !== activeUser.uid ||
+        currentProfileSig !== lastSyncedProfileSigRef.current
+      ) {
+        await ensureUserProfileDoc(activeUser, effectiveProfile);
+        profileDocEnsuredUidRef.current = activeUser.uid;
         lastSyncedProfileSigRef.current = currentProfileSig;
       }
-      const pulled = await pullCloudProgress(user.uid);
+
+      const pulled = await pullCloudProgress(activeUser.uid);
       const merged =
         pulled.exists && pulled.state
-          ? mergeAppStates(stateRef.current, pulled.state)
-          : stateRef.current;
+          ? mergeAppStates({...localCurrent, profile: effectiveProfile}, pulled.state)
+          : {...localCurrent, profile: effectiveProfile};
+
       suppressNextPushRef.current = true;
       applySyncedRef.current(merged);
-      const pushRes = await pushCloudProgress(user.uid, merged, pulled.exists);
+
+      const pushRes = await pushCloudProgress(activeUser.uid, merged, pulled.exists);
       warnIfPayloadConstrained(pushRes);
+
       cloudDocExistsRef.current = true;
+      hydratedUidRef.current = activeUser.uid;
       lastPushedSigRef.current = JSON.stringify(merged);
       setLastSyncedAt(new Date().toISOString());
       setSyncStatus('synced');
+
+      // Ensure real-time listener is attached if initial bootstrap previously failed
+      if (snapshotActiveUidRef.current !== activeUser.uid) {
+        setLiveAttachNonce((n) => n + 1);
+      }
+
       notifyRef.current('Semua progres berhasil disinkronkan ke cloud!', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi.';
       setSyncError(msg);
       setSyncStatus('error');
       notifyRef.current('Gagal sinkronisasi ke cloud. Coba beberapa saat lagi.', 'error');
+    } finally {
+      manualSyncInFlightRef.current = false;
     }
-  }, [user, warnIfPayloadConstrained]);
+  }, [warnIfPayloadConstrained]);
 
   return {
     user,
