@@ -4,8 +4,10 @@ import {describe, it} from 'node:test';
 import {
   buildMutableProgressPayload,
   CLOUD_PAYLOAD_SAFE_MAX_BYTES,
+  describeFieldShape,
   detectLegacyCloudDocIssue,
   diagnoseProgressRuleFailure,
+  diffMutableProgressFields,
   formatSyncError,
   inspectProgressPayload,
   omitPayloadKeys,
@@ -317,6 +319,37 @@ describe('cloudSync — Legacy cloud doc detection & rule diagnostics', () => {
     assert.equal('syncMeta' in withoutSyncMeta, false);
     assert.equal('xp' in withoutSyncMeta, true);
     assert.equal('syncMeta' in payload, true);
+  });
+
+  it('computes minimal canonical delta between server snapshot and outgoing mutable fields', () => {
+    const state = createDefaultState('2026-12-06');
+    state.xp = 150;
+    state.profile = {displayName: 'Ziedna Bro', avatarColor: '#0284c7'};
+    const payload = buildMutableProgressPayload(state) as unknown as Record<string, unknown>;
+
+    // Identical data with reversed nested key order produces empty delta (0 writes needed)
+    const serverCopy: Record<string, unknown> = {
+      ...payload,
+      profile: {avatarColor: '#0284c7', displayName: 'Ziedna Bro'},
+    };
+    assert.deepEqual(diffMutableProgressFields(serverCopy, payload), {});
+
+    // Changing only xp & masteredKanji sends ONLY those 2 keys instead of all 28
+    const updatedState = {...state, xp: 175, masteredKanji: ['k1']};
+    const nextPayload = buildMutableProgressPayload(updatedState) as unknown as Record<string, unknown>;
+    const delta = diffMutableProgressFields(serverCopy, nextPayload);
+    assert.deepEqual(Object.keys(delta).sort(), ['masteredKanji', 'xp']);
+    assert.equal(delta.xp, 175);
+    assert.deepEqual(delta.masteredKanji, ['k1']);
+  });
+
+  it('formats non-PII field shape summaries cleanly for diagnostics', () => {
+    assert.equal(describeFieldShape(null), 'null');
+    assert.equal(describeFieldShape(['k1', 'k2']), 'list:2:string/string');
+    assert.equal(describeFieldShape({a: 1, b: 2}), 'map:2');
+    assert.equal(describeFieldShape('hello'), 'str:5');
+    assert.equal(describeFieldShape(42), 'int');
+    assert.equal(describeFieldShape(2.5), 'flt');
   });
 });
 

@@ -93,6 +93,60 @@ export function omitPayloadKeys<T extends Record<string, unknown>>(
   return out;
 }
 
+function canonicalizeForDiff(val: unknown): unknown {
+  if (val === null || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map(canonicalizeForDiff);
+  const obj = val as Record<string, unknown>;
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(obj).sort()) {
+    const v = obj[key];
+    if (v !== undefined) {
+      sorted[key] = canonicalizeForDiff(v);
+    }
+  }
+  return sorted;
+}
+
+/**
+ * Computes the minimal subset of mutable top-level fields that actually differ
+ * from the last known Firestore server document. Keeps `updateDoc` payloads and
+ * `incoming().diff(existing())` security-rule evaluations lean and under limits.
+ */
+export function diffMutableProgressFields(
+  serverData: Record<string, unknown> | null | undefined,
+  mutableFields: Record<string, unknown>
+): Record<string, unknown> {
+  if (!serverData) return {...mutableFields};
+  const changed: Record<string, unknown> = {};
+  for (const [key, nextVal] of Object.entries(mutableFields)) {
+    if (!(key in serverData)) {
+      changed[key] = nextVal;
+      continue;
+    }
+    const prevJson = JSON.stringify(canonicalizeForDiff(serverData[key]));
+    const nextJson = JSON.stringify(canonicalizeForDiff(nextVal));
+    if (prevJson !== nextJson) {
+      changed[key] = nextVal;
+    }
+  }
+  return changed;
+}
+
+export function describeFieldShape(val: unknown): string {
+  if (val === null) return 'null';
+  if (Array.isArray(val)) {
+    const first = val.length > 0 ? typeof val[0] : 'empty';
+    const last = val.length > 0 ? typeof val[val.length - 1] : 'empty';
+    return `list:${val.length}:${first}/${last}`;
+  }
+  if (typeof val === 'object') {
+    return `map:${Object.keys(val as Record<string, unknown>).length}`;
+  }
+  if (typeof val === 'string') return `str:${val.length}`;
+  if (typeof val === 'number') return Number.isInteger(val) ? 'int' : 'flt';
+  return typeof val;
+}
+
 /**
  * Inspects an existing server progress document for schema incompatibilities
  * (extra legacy keys outside firestore.rules `hasOnly`, missing/invalid `ownerId`,
@@ -699,6 +753,41 @@ export async function ensureUserProfileDoc(user: User, profile: UserProfile): Pr
   }
 }
 
+export interface PushCloudProgressResult {
+  byteSize: number;
+  truncatedFields: string[];
+  nearLimit: boolean;
+}
+
+const compatOmittedKeysByUid = new Map<string, readonly string[]>();
+const lastServerSnapshotByUid = new Map<string, Record<string, unknown>>();
+
+const OPTIONAL_COMPAT_TIERS: readonly (readonly string[])[] = [
+  ['syncMeta'],
+  ['syncMeta', 'cardNotes', 'mistakeBank'],
+];
+
+const CHUNKED_FALLBACK_SIZE = 3;
+
+export function clearCloudSyncCache(uid?: string): void {
+  if (uid) {
+    compatOmittedKeysByUid.delete(uid);
+    lastServerSnapshotByUid.delete(uid);
+  } else {
+    compatOmittedKeysByUid.clear();
+    lastServerSnapshotByUid.clear();
+  }
+}
+
+function mergeCachedServerSnapshot(uid: string, patch: Record<string, unknown>): void {
+  const prev = lastServerSnapshotByUid.get(uid);
+  if (prev) {
+    lastServerSnapshotByUid.set(uid, {...prev, ...patch});
+  } else {
+    lastServerSnapshotByUid.set(uid, {...patch});
+  }
+}
+
 export async function pullCloudProgress(
   uid: string
 ): Promise<{exists: boolean; state: AppState | null}> {
@@ -714,27 +803,17 @@ export async function pullCloudProgress(
       snap = await getDocFromServer(ref);
     }
     if (!snap.exists()) {
+      lastServerSnapshotByUid.delete(uid);
       return {exists: false, state: null};
     }
-    const normalized = validateAndNormalizeState(snap.data());
+    const rawData = snap.data() as Record<string, unknown>;
+    lastServerSnapshotByUid.set(uid, rawData);
+    const normalized = validateAndNormalizeState(rawData);
     return {exists: true, state: normalized};
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path, auth);
   }
 }
-
-export interface PushCloudProgressResult {
-  byteSize: number;
-  truncatedFields: string[];
-  nearLimit: boolean;
-}
-
-const compatOmittedKeysByUid = new Map<string, readonly string[]>();
-
-const OPTIONAL_COMPAT_TIERS: readonly (readonly string[])[] = [
-  ['syncMeta'],
-  ['syncMeta', 'cardNotes', 'mistakeBank'],
-];
 
 export async function pushCloudProgress(
   uid: string,
@@ -749,6 +828,7 @@ export async function pushCloudProgress(
   const ref = doc(db, 'users', uid, 'progress', 'main');
   const inspection = inspectProgressPayload(state);
   const mutableFields = inspection.payload;
+  const mutableRecord = mutableFields as unknown as Record<string, unknown>;
   const cachedOmit = compatOmittedKeysByUid.get(uid) ?? [];
 
   let exists = docExistsHint;
@@ -763,6 +843,9 @@ export async function pushCloudProgress(
         }
       }
       exists = snap.exists();
+      if (exists) {
+        lastServerSnapshotByUid.set(uid, snap.data() as Record<string, unknown>);
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, path, auth);
     }
@@ -779,19 +862,13 @@ export async function pushCloudProgress(
     updatedAt: serverTimestamp(),
   });
 
-  const makeUpdatePayload = (
-    payload: ReturnType<typeof buildMutableProgressPayload>,
-    omitKeys: readonly string[]
-  ) => ({
-    ...omitPayloadKeys(payload as unknown as Record<string, unknown>, omitKeys),
-    updatedAt: serverTimestamp(),
-  });
-
   const trySetDocWithCompat = async (
     payload: ReturnType<typeof buildMutableProgressPayload>
   ): Promise<void> => {
+    const payloadRec = payload as unknown as Record<string, unknown>;
     try {
       await setDoc(ref, makeCreatePayload(payload, cachedOmit));
+      mergeCachedServerSnapshot(uid, omitPayloadKeys(payloadRec, cachedOmit));
       return;
     } catch (err) {
       if (getFirestoreErrorCode(err) !== 'permission-denied') throw err;
@@ -800,6 +877,7 @@ export async function pushCloudProgress(
         try {
           await setDoc(ref, makeCreatePayload(payload, tier));
           compatOmittedKeysByUid.set(uid, tier);
+          mergeCachedServerSnapshot(uid, omitPayloadKeys(payloadRec, tier));
           return;
         } catch (tierErr) {
           if (getFirestoreErrorCode(tierErr) !== 'permission-denied') throw tierErr;
@@ -810,7 +888,8 @@ export async function pushCloudProgress(
   };
 
   const tryCompatUpdateTiers = async (
-    serverData: Record<string, unknown>
+    serverData: Record<string, unknown>,
+    delta: Record<string, unknown>
   ): Promise<boolean> => {
     for (const tier of OPTIONAL_COMPAT_TIERS) {
       if (tier.length <= cachedOmit.length) continue;
@@ -821,9 +900,15 @@ export async function pushCloudProgress(
       ) {
         continue;
       }
-      try {
-        await updateDoc(ref, makeUpdatePayload(mutableFields, tier));
+      const tieredPatch = omitPayloadKeys(delta, tier);
+      if (Object.keys(tieredPatch).length === 0) {
         compatOmittedKeysByUid.set(uid, tier);
+        return true;
+      }
+      try {
+        await updateDoc(ref, {...tieredPatch, updatedAt: serverTimestamp()});
+        compatOmittedKeysByUid.set(uid, tier);
+        mergeCachedServerSnapshot(uid, tieredPatch);
         return true;
       } catch (tierErr) {
         if (getFirestoreErrorCode(tierErr) !== 'permission-denied') {
@@ -850,13 +935,20 @@ export async function pushCloudProgress(
           const serverSnap = await getDocFromServer(ref);
           if (serverSnap.exists()) {
             const serverData = serverSnap.data() as Record<string, unknown>;
+            lastServerSnapshotByUid.set(uid, serverData);
+            const delta = diffMutableProgressFields(serverData, mutableRecord);
+            const patch = omitPayloadKeys(delta, cachedOmit);
+            if (Object.keys(patch).length === 0) {
+              return resultMeta(inspection);
+            }
             try {
-              await updateDoc(ref, makeUpdatePayload(mutableFields, cachedOmit));
+              await updateDoc(ref, {...patch, updatedAt: serverTimestamp()});
+              mergeCachedServerSnapshot(uid, patch);
               return resultMeta(inspection);
             } catch (updErr) {
               if (
                 getFirestoreErrorCode(updErr) === 'permission-denied' &&
-                (await tryCompatUpdateTiers(serverData))
+                (await tryCompatUpdateTiers(serverData, delta))
               ) {
                 return resultMeta(inspection);
               }
@@ -869,8 +961,17 @@ export async function pushCloudProgress(
       handleFirestoreError(error, OperationType.CREATE, path, auth);
     }
   } else {
+    const cachedServer = lastServerSnapshotByUid.get(uid) ?? null;
+    const initialDelta = diffMutableProgressFields(cachedServer, mutableRecord);
+    const primaryPatch = omitPayloadKeys(initialDelta, cachedOmit);
+
+    if (cachedServer && Object.keys(primaryPatch).length === 0) {
+      return resultMeta(inspection);
+    }
+
     try {
-      await updateDoc(ref, makeUpdatePayload(mutableFields, cachedOmit));
+      await updateDoc(ref, {...primaryPatch, updatedAt: serverTimestamp()});
+      mergeCachedServerSnapshot(uid, primaryPatch);
     } catch (error) {
       const code = getFirestoreErrorCode(error);
       if (code === 'not-found') {
@@ -890,6 +991,7 @@ export async function pushCloudProgress(
             return resultMeta(inspection);
           }
           const serverData = serverSnap.data() as Record<string, unknown>;
+          lastServerSnapshotByUid.set(uid, serverData);
           const legacyIssue = detectLegacyCloudDocIssue(serverData, uid);
           if (legacyIssue) {
             // Re-merge cloud data before replacing incompatible legacy doc so zero progress is lost
@@ -899,22 +1001,90 @@ export async function pushCloudProgress(
             await trySetDocWithCompat(migratedInspection.payload);
             return resultMeta(migratedInspection);
           }
-          // Non-destructive compatibility fallback for older deployed rules missing optional fields
-          if (await tryCompatUpdateTiers(serverData)) {
+
+          const freshDelta = diffMutableProgressFields(serverData, mutableRecord);
+          const freshPatch = omitPayloadKeys(freshDelta, cachedOmit);
+          if (Object.keys(freshPatch).length === 0) {
             return resultMeta(inspection);
           }
+
+          // Retry with minimal fresh delta if our first write attempted more keys than actually changed
+          if (Object.keys(freshPatch).length < Object.keys(primaryPatch).length) {
+            try {
+              await updateDoc(ref, {...freshPatch, updatedAt: serverTimestamp()});
+              mergeCachedServerSnapshot(uid, freshPatch);
+              return resultMeta(inspection);
+            } catch (deltaErr) {
+              if (getFirestoreErrorCode(deltaErr) !== 'permission-denied') {
+                throw deltaErr;
+              }
+            }
+          }
+
+          // Non-destructive compatibility fallback for older deployed rules missing optional fields
+          if (await tryCompatUpdateTiers(serverData, freshDelta)) {
+            return resultMeta(inspection);
+          }
+
           const schemaDiag = diagnoseProgressRuleFailure(serverData, mutableFields, uid);
+          let touchOk = false;
           let touchDiag = 'touch=denied';
           try {
             await updateDoc(ref, {updatedAt: serverTimestamp()});
+            touchOk = true;
             touchDiag = 'touch=ok';
           } catch (touchErr) {
             touchDiag = `touch=${getFirestoreErrorCode(touchErr) || 'err'}`;
           }
-          const srvKeysCount = Object.keys(serverData).length;
-          const hasSm = 'syncMeta' in serverData ? 1 : 0;
-          const hasTsFn = isFirestoreTimestampLike(serverData.createdAt) ? 1 : 0;
-          diagDetail = `${schemaDiag};${touchDiag};srv=${srvKeysCount};sm=${hasSm};ts=${hasTsFn}`;
+
+          // If updatedAt-only update succeeded, isolate multi-field diff/expression limits vs specific rejected key
+          if (touchOk) {
+            const entries = Object.entries(freshPatch);
+            const rejectedDetails: string[] = [];
+            const rejectedKeyNames: string[] = [];
+            let syncedCount = 0;
+
+            for (let i = 0; i < entries.length; i += CHUNKED_FALLBACK_SIZE) {
+              const chunk = entries.slice(i, i + CHUNKED_FALLBACK_SIZE);
+              const chunkObj = Object.fromEntries(chunk);
+              try {
+                await updateDoc(ref, {...chunkObj, updatedAt: serverTimestamp()});
+                mergeCachedServerSnapshot(uid, chunkObj);
+                syncedCount += chunk.length;
+              } catch (chunkErr) {
+                if (getFirestoreErrorCode(chunkErr) !== 'permission-denied') {
+                  throw chunkErr;
+                }
+                for (const [k, v] of chunk) {
+                  try {
+                    await updateDoc(ref, {[k]: v, updatedAt: serverTimestamp()});
+                    mergeCachedServerSnapshot(uid, {[k]: v});
+                    syncedCount += 1;
+                  } catch (keyErr) {
+                    if (getFirestoreErrorCode(keyErr) !== 'permission-denied') {
+                      throw keyErr;
+                    }
+                    rejectedKeyNames.push(k);
+                    rejectedDetails.push(`${k}(${describeFieldShape(v)})`);
+                  }
+                }
+              }
+            }
+
+            if (rejectedKeyNames.length === 0) {
+              return resultMeta(inspection);
+            }
+            if (rejectedKeyNames.length === 1 && rejectedKeyNames[0] === 'syncMeta') {
+              compatOmittedKeysByUid.set(uid, ['syncMeta']);
+              return resultMeta(inspection);
+            }
+            diagDetail = `rejected=${rejectedDetails.slice(0, 4).join(',')};ok=${syncedCount};${schemaDiag}`;
+          } else {
+            const srvKeysCount = Object.keys(serverData).length;
+            const hasSm = 'syncMeta' in serverData ? 1 : 0;
+            const hasTsFn = isFirestoreTimestampLike(serverData.createdAt) ? 1 : 0;
+            diagDetail = `${schemaDiag};${touchDiag};srv=${srvKeysCount};sm=${hasSm};ts=${hasTsFn}`;
+          }
         } catch (recoveryErr) {
           diagDetail = `recovery-err:${getFirestoreErrorCode(recoveryErr) || 'unknown'}`;
         }
@@ -945,7 +1115,9 @@ export async function subscribeCloudProgress(
     ref,
     (snap) => {
       if (!snap.exists() || snap.metadata.hasPendingWrites) return;
-      const normalized = validateAndNormalizeState(snap.data());
+      const rawData = snap.data() as Record<string, unknown>;
+      lastServerSnapshotByUid.set(uid, rawData);
+      const normalized = validateAndNormalizeState(rawData);
       if (normalized) {
         onRemoteState(normalized);
       }

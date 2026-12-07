@@ -7,6 +7,7 @@ import {
 } from '../firebase';
 import type {AppState} from '../types';
 import {
+  clearCloudSyncCache,
   ensureUserProfileDoc,
   pullCloudProgress,
   pushCloudProgress,
@@ -118,6 +119,7 @@ export function useFirebaseSync({
           setAuthReady(true);
           setCloudSessionHint(Boolean(nextUser));
           if (!nextUser) {
+            clearCloudSyncCache();
             hydratedUidRef.current = null;
             profileDocEnsuredUidRef.current = null;
             snapshotActiveUidRef.current = null;
