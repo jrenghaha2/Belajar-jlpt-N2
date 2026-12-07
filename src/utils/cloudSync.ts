@@ -3,8 +3,136 @@ import type {Unsubscribe} from 'firebase/firestore';
 import {getFirebaseServices, handleFirestoreError, OperationType} from '../firebase';
 import type {AppState, DiagnosticResult, UserProfile} from '../types';
 import {sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
-import {validateAndNormalizeState} from './storage';
+import {mergeAppStates, validateAndNormalizeState} from './storage';
 import {sanitizeSyncMeta} from './syncMerge';
+
+export const ALLOWED_PROGRESS_KEYS = new Set<string>([
+  'ownerId',
+  'version',
+  'xp',
+  'streak',
+  'bestStreak',
+  'lastStudyDate',
+  'lastFreezeUsedWeek',
+  'freezeCountUsed',
+  'srs',
+  'masteredKanji',
+  'hardKanji',
+  'masteredKotoba',
+  'hardKotoba',
+  'learnedBunpou',
+  'completedDokkai',
+  'completedListening',
+  'activity',
+  'accuracyHistory',
+  'quizSessions',
+  'mockHistory',
+  'lastDiagnostic',
+  'customDecks',
+  'cardNotes',
+  'mistakeBank',
+  'examGoal',
+  'reminder',
+  'furigana',
+  'profile',
+  'records',
+  'syncMeta',
+  'createdAt',
+  'updatedAt',
+]);
+
+function isFirestoreTimestampLike(val: unknown): boolean {
+  if (!val || typeof val !== 'object') return false;
+  const obj = val as Record<string, unknown>;
+  return (
+    typeof obj.toMillis === 'function' ||
+    typeof obj.toDate === 'function' ||
+    (typeof obj.seconds === 'number' && typeof obj.nanoseconds === 'number')
+  );
+}
+
+/**
+ * Inspects an existing server progress document for schema incompatibilities
+ * (extra legacy keys outside firestore.rules `hasOnly`, missing/invalid `ownerId`,
+ * `version`, or `createdAt`) that would permanently block `updateDoc`.
+ */
+export function detectLegacyCloudDocIssue(
+  existingData: Record<string, unknown>,
+  uid: string
+): string | null {
+  const extraKeys = Object.keys(existingData).filter((k) => !ALLOWED_PROGRESS_KEYS.has(k));
+  if (extraKeys.length > 0) {
+    return `legacy-extra-keys(${extraKeys.slice(0, 6).join(',')})`;
+  }
+  if (existingData.ownerId !== uid) {
+    return 'legacy-ownerId';
+  }
+  if (existingData.version !== 2) {
+    return `legacy-version(${String(existingData.version)})`;
+  }
+  if (!isFirestoreTimestampLike(existingData.createdAt)) {
+    return 'legacy-createdAt';
+  }
+  return null;
+}
+
+/**
+ * Evaluates an existing server doc + outgoing update payload against every clause
+ * of firestore.rules `isValidUserProgress` to produce a compact non-PII diagnostic code.
+ */
+export function diagnoseProgressRuleFailure(
+  existingData: Record<string, unknown>,
+  payload: ReturnType<typeof buildMutableProgressPayload>,
+  uid: string
+): string {
+  const issues: string[] = [];
+  const legacy = detectLegacyCloudDocIssue(existingData, uid);
+  if (legacy) issues.push(legacy);
+
+  const payloadKeys = Object.keys(payload);
+  const badPayloadKeys = payloadKeys.filter((k) => !ALLOWED_PROGRESS_KEYS.has(k));
+  if (badPayloadKeys.length > 0) issues.push(`bad-payload-keys(${badPayloadKeys.join(',')})`);
+
+  if (!Number.isInteger(payload.xp) || payload.xp < 0 || payload.xp > 10_000_000) {
+    issues.push('xp');
+  }
+  if (!Number.isInteger(payload.streak) || payload.streak < 0 || payload.streak > 10_000) {
+    issues.push('streak');
+  }
+  if (!Number.isInteger(payload.bestStreak) || payload.bestStreak < 0 || payload.bestStreak > 10_000) {
+    issues.push('bestStreak');
+  }
+  if (
+    !Number.isInteger(payload.freezeCountUsed) ||
+    payload.freezeCountUsed < 0 ||
+    payload.freezeCountUsed > 5000
+  ) {
+    issues.push('freezeCountUsed');
+  }
+  if (Object.keys(payload.srs).length > 3000) issues.push('srs>3000');
+  if (Object.keys(payload.activity).length > 1000) issues.push('activity>1000');
+  if (Object.keys(payload.cardNotes).length > 1500) issues.push('cardNotes>1500');
+  if (
+    !payload.profile ||
+    typeof payload.profile.displayName !== 'string' ||
+    payload.profile.displayName.length < 1 ||
+    payload.profile.displayName.length > 60
+  ) {
+    issues.push('profile.displayName');
+  }
+  if (!payload.profile || !HEX_COLOR_RE.test(payload.profile.avatarColor)) {
+    issues.push('profile.avatarColor');
+  }
+  if (
+    !payload.syncMeta ||
+    Object.keys(payload.syncMeta.fieldUpdatedAt).length > 1000 ||
+    Object.keys(payload.syncMeta.tombstones).length > 1000
+  ) {
+    issues.push('syncMeta');
+  }
+
+  return issues.length > 0 ? issues.join(';') : 'schema-ok-check-rules';
+}
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const RESERVED_FIRESTORE_KEY_RE = /^__.*__$/;
@@ -363,11 +491,16 @@ export function formatSyncError(rawError: string | null): FormattedSyncError | n
     };
   }
 
+  const diagMatch = rawMessage.match(/\[diag:\s*([^\]]+)\]/i);
+  const embeddedDiag = diagMatch ? diagMatch[1].trim() : '';
+
   if (lower.includes('permission') || lower.includes('insufficient')) {
+    const baseDiag =
+      diagParts.length > 0 ? `permission-denied · ${diagParts.join(' ')}` : 'permission-denied';
     return {
       summary: 'Izin tulis/baca ke Cloud Firestore ditolak.',
       hint: 'Pastikan akun Google terverifikasi dan tekan Sync Sekarang. Jika tetap gagal, coba keluar lalu login ulang.',
-      diagnostic: diagParts.length > 0 ? `permission-denied · ${diagParts.join(' ')}` : 'permission-denied',
+      diagnostic: embeddedDiag ? `${baseDiag} · ${embeddedDiag}` : baseDiag,
     };
   }
 
@@ -492,7 +625,7 @@ export async function pushCloudProgress(
 ): Promise<PushCloudProgressResult> {
   const [
     {db, auth},
-    {doc, getDoc, getDocFromServer, serverTimestamp, setDoc, updateDoc},
+    {deleteDoc, doc, getDoc, getDocFromServer, serverTimestamp, setDoc, updateDoc},
   ] = await Promise.all([getFirebaseServices(), import('firebase/firestore')]);
   const path = `users/${uid}/progress/main`;
   const ref = doc(db, 'users', uid, 'progress', 'main');
@@ -566,6 +699,47 @@ export async function pushCloudProgress(
         } catch (createErr) {
           handleFirestoreError(createErr, OperationType.CREATE, path, auth);
         }
+      }
+      if (code === 'permission-denied') {
+        let diagDetail = '';
+        try {
+          const serverSnap = await getDocFromServer(ref);
+          if (!serverSnap.exists()) {
+            await setDoc(ref, createPayload);
+            return {
+              byteSize: inspection.byteSize,
+              truncatedFields: inspection.truncatedFields,
+              nearLimit: inspection.nearLimit,
+            };
+          }
+          const serverData = serverSnap.data() as Record<string, unknown>;
+          const legacyIssue = detectLegacyCloudDocIssue(serverData, uid);
+          if (legacyIssue) {
+            // Re-merge cloud data before replacing incompatible legacy doc so zero progress is lost
+            const reMerged = mergeAppStates(state, validateAndNormalizeState(serverData));
+            const migratedInspection = inspectProgressPayload(reMerged);
+            await deleteDoc(ref);
+            await setDoc(ref, {
+              ownerId: uid,
+              version: 2,
+              ...migratedInspection.payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            return {
+              byteSize: migratedInspection.byteSize,
+              truncatedFields: migratedInspection.truncatedFields,
+              nearLimit: migratedInspection.nearLimit,
+            };
+          }
+          diagDetail = diagnoseProgressRuleFailure(serverData, mutableFields, uid);
+        } catch (recoveryErr) {
+          diagDetail = `recovery-err:${getFirestoreErrorCode(recoveryErr) || 'unknown'}`;
+        }
+        const enrichedErr = new Error(
+          `${error instanceof Error ? error.message : String(error)}${diagDetail ? ` [diag: ${diagDetail}]` : ''}`
+        );
+        handleFirestoreError(enrichedErr, OperationType.UPDATE, path, auth);
       }
       handleFirestoreError(error, OperationType.UPDATE, path, auth);
     }

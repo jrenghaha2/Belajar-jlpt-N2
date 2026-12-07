@@ -4,6 +4,8 @@ import {describe, it} from 'node:test';
 import {
   buildMutableProgressPayload,
   CLOUD_PAYLOAD_SAFE_MAX_BYTES,
+  detectLegacyCloudDocIssue,
+  diagnoseProgressRuleFailure,
   formatSyncError,
   inspectProgressPayload,
 } from './cloudSync';
@@ -232,4 +234,62 @@ describe('cloudSync — formatSyncError diagnostics', () => {
   it('returns null when syncError is null', () => {
     assert.equal(formatSyncError(null), null);
   });
+
+  it('extracts embedded [diag: ...] codes cleanly into permission-denied detail', () => {
+    const raw = JSON.stringify({
+      error: 'Missing or insufficient permissions. [diag: legacy-extra-keys(oldTheme)]',
+      operationType: 'update',
+      path: 'users/uid123/progress/main',
+    });
+    const formatted = formatSyncError(raw);
+    assert.ok(formatted);
+    assert.equal(
+      formatted.diagnostic,
+      'permission-denied · update users/{uid}/progress/main · legacy-extra-keys(oldTheme)'
+    );
+  });
 });
+
+describe('cloudSync — Legacy cloud doc detection & rule diagnostics', () => {
+  it('returns null for a valid existing cloud progress document', () => {
+    const valid = {
+      ownerId: 'uid123',
+      version: 2,
+      createdAt: {seconds: 1700000000, nanoseconds: 0},
+      xp: 50,
+    };
+    assert.equal(detectLegacyCloudDocIssue(valid, 'uid123'), null);
+  });
+
+  it('detects legacy extra keys, missing createdAt, bad version, and mismatched ownerId', () => {
+    const ts = {seconds: 1700000000, nanoseconds: 0};
+    assert.match(
+      detectLegacyCloudDocIssue({ownerId: 'uid123', version: 2, createdAt: ts, oldField: true}, 'uid123') ?? '',
+      /legacy-extra-keys\(oldField\)/
+    );
+    assert.equal(
+      detectLegacyCloudDocIssue({ownerId: 'uid123', version: 2}, 'uid123'),
+      'legacy-createdAt'
+    );
+    assert.equal(
+      detectLegacyCloudDocIssue({ownerId: 'uid123', version: 1, createdAt: ts}, 'uid123'),
+      'legacy-version(1)'
+    );
+    assert.equal(
+      detectLegacyCloudDocIssue({ownerId: 'other', version: 2, createdAt: ts}, 'uid123'),
+      'legacy-ownerId'
+    );
+  });
+
+  it('reports schema-ok-check-rules when both existing doc and payload satisfy all rules', () => {
+    const state = createDefaultState('2026-12-06');
+    const payload = buildMutableProgressPayload(state);
+    const existing = {
+      ownerId: 'uid123',
+      version: 2,
+      createdAt: {seconds: 1700000000, nanoseconds: 0},
+    };
+    assert.equal(diagnoseProgressRuleFailure(existing, payload, 'uid123'), 'schema-ok-check-rules');
+  });
+});
+
