@@ -41,20 +41,62 @@ export const ALLOWED_PROGRESS_KEYS = new Set<string>([
   'updatedAt',
 ]);
 
-function isFirestoreTimestampLike(val: unknown): boolean {
+export const REQUIRED_PROGRESS_KEYS = [
+  'ownerId',
+  'version',
+  'xp',
+  'streak',
+  'bestStreak',
+  'lastStudyDate',
+  'lastFreezeUsedWeek',
+  'freezeCountUsed',
+  'srs',
+  'masteredKanji',
+  'hardKanji',
+  'masteredKotoba',
+  'hardKotoba',
+  'learnedBunpou',
+  'completedDokkai',
+  'completedListening',
+  'activity',
+  'accuracyHistory',
+  'quizSessions',
+  'mockHistory',
+  'customDecks',
+  'examGoal',
+  'reminder',
+  'furigana',
+  'profile',
+  'records',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+export function isFirestoreTimestampLike(val: unknown): boolean {
   if (!val || typeof val !== 'object') return false;
   const obj = val as Record<string, unknown>;
-  return (
-    typeof obj.toMillis === 'function' ||
-    typeof obj.toDate === 'function' ||
-    (typeof obj.seconds === 'number' && typeof obj.nanoseconds === 'number')
-  );
+  return typeof obj.toMillis === 'function' && typeof obj.toDate === 'function';
+}
+
+export function omitPayloadKeys<T extends Record<string, unknown>>(
+  obj: T,
+  keysToOmit: readonly string[]
+): Record<string, unknown> {
+  if (keysToOmit.length === 0) return {...obj};
+  const omitSet = new Set(keysToOmit);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!omitSet.has(k)) {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 /**
  * Inspects an existing server progress document for schema incompatibilities
  * (extra legacy keys outside firestore.rules `hasOnly`, missing/invalid `ownerId`,
- * `version`, or `createdAt`) that would permanently block `updateDoc`.
+ * `version`, or non-Timestamp `createdAt`) that would permanently block `updateDoc`.
  */
 export function detectLegacyCloudDocIssue(
   existingData: Record<string, unknown>,
@@ -76,6 +118,27 @@ export function detectLegacyCloudDocIssue(
   return null;
 }
 
+function checkStringListRule(val: unknown, maxItems: number): boolean {
+  if (!Array.isArray(val) || val.length > maxItems) return false;
+  if (val.length === 0) return true;
+  const first = val[0];
+  const last = val[val.length - 1];
+  return (
+    typeof first === 'string' &&
+    first.length >= 1 &&
+    first.length <= 128 &&
+    typeof last === 'string' &&
+    last.length >= 1 &&
+    last.length <= 128
+  );
+}
+
+function checkMapListRule(val: unknown, maxItems: number): boolean {
+  if (!Array.isArray(val) || val.length > maxItems) return false;
+  if (val.length === 0) return true;
+  return isPlainRecord(val[0]) && isPlainRecord(val[val.length - 1]);
+}
+
 /**
  * Evaluates an existing server doc + outgoing update payload against every clause
  * of firestore.rules `isValidUserProgress` to produce a compact non-PII diagnostic code.
@@ -93,6 +156,10 @@ export function diagnoseProgressRuleFailure(
   const badPayloadKeys = payloadKeys.filter((k) => !ALLOWED_PROGRESS_KEYS.has(k));
   if (badPayloadKeys.length > 0) issues.push(`bad-payload-keys(${badPayloadKeys.join(',')})`);
 
+  const mergedKeys = new Set([...Object.keys(existingData), ...payloadKeys, 'updatedAt']);
+  const missingReq = REQUIRED_PROGRESS_KEYS.filter((k) => !mergedKeys.has(k));
+  if (missingReq.length > 0) issues.push(`missing-req(${missingReq.slice(0, 6).join(',')})`);
+
   if (!Number.isInteger(payload.xp) || payload.xp < 0 || payload.xp > 10_000_000) {
     issues.push('xp');
   }
@@ -102,6 +169,12 @@ export function diagnoseProgressRuleFailure(
   if (!Number.isInteger(payload.bestStreak) || payload.bestStreak < 0 || payload.bestStreak > 10_000) {
     issues.push('bestStreak');
   }
+  if (typeof payload.lastStudyDate !== 'string' || payload.lastStudyDate.length > 20) {
+    issues.push('lastStudyDate');
+  }
+  if (typeof payload.lastFreezeUsedWeek !== 'string' || payload.lastFreezeUsedWeek.length > 20) {
+    issues.push('lastFreezeUsedWeek');
+  }
   if (
     !Number.isInteger(payload.freezeCountUsed) ||
     payload.freezeCountUsed < 0 ||
@@ -109,22 +182,60 @@ export function diagnoseProgressRuleFailure(
   ) {
     issues.push('freezeCountUsed');
   }
-  if (Object.keys(payload.srs).length > 3000) issues.push('srs>3000');
-  if (Object.keys(payload.activity).length > 1000) issues.push('activity>1000');
-  if (Object.keys(payload.cardNotes).length > 1500) issues.push('cardNotes>1500');
+  if (!isPlainRecord(payload.srs) || Object.keys(payload.srs).length > 3000) issues.push('srs');
+  if (!checkStringListRule(payload.masteredKanji, 2000)) issues.push('masteredKanji');
+  if (!checkStringListRule(payload.hardKanji, 2000)) issues.push('hardKanji');
+  if (!checkStringListRule(payload.masteredKotoba, 2000)) issues.push('masteredKotoba');
+  if (!checkStringListRule(payload.hardKotoba, 2000)) issues.push('hardKotoba');
+  if (!checkStringListRule(payload.learnedBunpou, 500)) issues.push('learnedBunpou');
+  if (!checkStringListRule(payload.completedDokkai, 200)) issues.push('completedDokkai');
+  if (!checkStringListRule(payload.completedListening, 200)) issues.push('completedListening');
+  if (!isPlainRecord(payload.activity) || Object.keys(payload.activity).length > 1000) {
+    issues.push('activity');
+  }
+  if (!checkMapListRule(payload.accuracyHistory, 300)) issues.push('accuracyHistory');
+  if (!checkMapListRule(payload.quizSessions, 50)) issues.push('quizSessions');
+  if (!checkMapListRule(payload.mockHistory, 50)) issues.push('mockHistory');
   if (
-    !payload.profile ||
+    payload.lastDiagnostic !== null &&
+    (!isPlainRecord(payload.lastDiagnostic) || Object.keys(payload.lastDiagnostic).length > 10)
+  ) {
+    issues.push('lastDiagnostic');
+  }
+  if (!checkMapListRule(payload.customDecks, 50)) issues.push('customDecks');
+  if (!isPlainRecord(payload.cardNotes) || Object.keys(payload.cardNotes).length > 1500) {
+    issues.push('cardNotes');
+  }
+  if (!checkMapListRule(payload.mistakeBank, 150)) issues.push('mistakeBank');
+  if (!isPlainRecord(payload.examGoal) || Object.keys(payload.examGoal).length > 10) {
+    issues.push('examGoal');
+  }
+  if (!isPlainRecord(payload.reminder) || Object.keys(payload.reminder).length > 10) {
+    issues.push('reminder');
+  }
+  if (!isPlainRecord(payload.furigana) || Object.keys(payload.furigana).length > 10) {
+    issues.push('furigana');
+  }
+  if (
+    !isPlainRecord(payload.profile) ||
+    Object.keys(payload.profile).length > 10 ||
     typeof payload.profile.displayName !== 'string' ||
     payload.profile.displayName.length < 1 ||
     payload.profile.displayName.length > 60
   ) {
     issues.push('profile.displayName');
   }
-  if (!payload.profile || !HEX_COLOR_RE.test(payload.profile.avatarColor)) {
+  if (!isPlainRecord(payload.profile) || !HEX_COLOR_RE.test(payload.profile.avatarColor)) {
     issues.push('profile.avatarColor');
   }
+  if (!isPlainRecord(payload.records) || Object.keys(payload.records).length > 10) {
+    issues.push('records');
+  }
   if (
-    !payload.syncMeta ||
+    !isPlainRecord(payload.syncMeta) ||
+    Object.keys(payload.syncMeta).length !== 2 ||
+    !isPlainRecord(payload.syncMeta.fieldUpdatedAt) ||
+    !isPlainRecord(payload.syncMeta.tombstones) ||
     Object.keys(payload.syncMeta.fieldUpdatedAt).length > 1000 ||
     Object.keys(payload.syncMeta.tombstones).length > 1000
   ) {
@@ -618,6 +729,13 @@ export interface PushCloudProgressResult {
   nearLimit: boolean;
 }
 
+const compatOmittedKeysByUid = new Map<string, readonly string[]>();
+
+const OPTIONAL_COMPAT_TIERS: readonly (readonly string[])[] = [
+  ['syncMeta'],
+  ['syncMeta', 'cardNotes', 'mistakeBank'],
+];
+
 export async function pushCloudProgress(
   uid: string,
   state: AppState,
@@ -631,6 +749,7 @@ export async function pushCloudProgress(
   const ref = doc(db, 'users', uid, 'progress', 'main');
   const inspection = inspectProgressPayload(state);
   const mutableFields = inspection.payload;
+  const cachedOmit = compatOmittedKeysByUid.get(uid) ?? [];
 
   let exists = docExistsHint;
   if (exists === undefined) {
@@ -649,33 +768,99 @@ export async function pushCloudProgress(
     }
   }
 
-  const createPayload = {
+  const makeCreatePayload = (
+    payload: ReturnType<typeof buildMutableProgressPayload>,
+    omitKeys: readonly string[]
+  ) => ({
     ownerId: uid,
     version: 2,
-    ...mutableFields,
+    ...omitPayloadKeys(payload as unknown as Record<string, unknown>, omitKeys),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  };
-  const updatePayload = {
-    ...mutableFields,
+  });
+
+  const makeUpdatePayload = (
+    payload: ReturnType<typeof buildMutableProgressPayload>,
+    omitKeys: readonly string[]
+  ) => ({
+    ...omitPayloadKeys(payload as unknown as Record<string, unknown>, omitKeys),
     updatedAt: serverTimestamp(),
+  });
+
+  const trySetDocWithCompat = async (
+    payload: ReturnType<typeof buildMutableProgressPayload>
+  ): Promise<void> => {
+    try {
+      await setDoc(ref, makeCreatePayload(payload, cachedOmit));
+      return;
+    } catch (err) {
+      if (getFirestoreErrorCode(err) !== 'permission-denied') throw err;
+      for (const tier of OPTIONAL_COMPAT_TIERS) {
+        if (tier.length <= cachedOmit.length) continue;
+        try {
+          await setDoc(ref, makeCreatePayload(payload, tier));
+          compatOmittedKeysByUid.set(uid, tier);
+          return;
+        } catch (tierErr) {
+          if (getFirestoreErrorCode(tierErr) !== 'permission-denied') throw tierErr;
+        }
+      }
+      throw err;
+    }
   };
+
+  const tryCompatUpdateTiers = async (
+    serverData: Record<string, unknown>
+  ): Promise<boolean> => {
+    for (const tier of OPTIONAL_COMPAT_TIERS) {
+      if (tier.length <= cachedOmit.length) continue;
+      // Never omit cardNotes/mistakeBank if the existing cloud document already stores them
+      if (
+        tier.includes('cardNotes') &&
+        ('cardNotes' in serverData || 'mistakeBank' in serverData)
+      ) {
+        continue;
+      }
+      try {
+        await updateDoc(ref, makeUpdatePayload(mutableFields, tier));
+        compatOmittedKeysByUid.set(uid, tier);
+        return true;
+      } catch (tierErr) {
+        if (getFirestoreErrorCode(tierErr) !== 'permission-denied') {
+          throw tierErr;
+        }
+      }
+    }
+    return false;
+  };
+
+  const resultMeta = (insp: ProgressPayloadInspection): PushCloudProgressResult => ({
+    byteSize: insp.byteSize,
+    truncatedFields: insp.truncatedFields,
+    nearLimit: insp.nearLimit,
+  });
 
   if (!exists) {
     try {
-      await setDoc(ref, createPayload);
+      await trySetDocWithCompat(mutableFields);
     } catch (error) {
       const code = getFirestoreErrorCode(error);
       if (code === 'permission-denied' || code === 'already-exists') {
         try {
           const serverSnap = await getDocFromServer(ref);
           if (serverSnap.exists()) {
-            await updateDoc(ref, updatePayload);
-            return {
-              byteSize: inspection.byteSize,
-              truncatedFields: inspection.truncatedFields,
-              nearLimit: inspection.nearLimit,
-            };
+            const serverData = serverSnap.data() as Record<string, unknown>;
+            try {
+              await updateDoc(ref, makeUpdatePayload(mutableFields, cachedOmit));
+              return resultMeta(inspection);
+            } catch (updErr) {
+              if (
+                getFirestoreErrorCode(updErr) === 'permission-denied' &&
+                (await tryCompatUpdateTiers(serverData))
+              ) {
+                return resultMeta(inspection);
+              }
+            }
           }
         } catch {
           // Fall through to report structured error
@@ -685,17 +870,13 @@ export async function pushCloudProgress(
     }
   } else {
     try {
-      await updateDoc(ref, updatePayload);
+      await updateDoc(ref, makeUpdatePayload(mutableFields, cachedOmit));
     } catch (error) {
       const code = getFirestoreErrorCode(error);
       if (code === 'not-found') {
         try {
-          await setDoc(ref, createPayload);
-          return {
-            byteSize: inspection.byteSize,
-            truncatedFields: inspection.truncatedFields,
-            nearLimit: inspection.nearLimit,
-          };
+          await trySetDocWithCompat(mutableFields);
+          return resultMeta(inspection);
         } catch (createErr) {
           handleFirestoreError(createErr, OperationType.CREATE, path, auth);
         }
@@ -705,12 +886,8 @@ export async function pushCloudProgress(
         try {
           const serverSnap = await getDocFromServer(ref);
           if (!serverSnap.exists()) {
-            await setDoc(ref, createPayload);
-            return {
-              byteSize: inspection.byteSize,
-              truncatedFields: inspection.truncatedFields,
-              nearLimit: inspection.nearLimit,
-            };
+            await trySetDocWithCompat(mutableFields);
+            return resultMeta(inspection);
           }
           const serverData = serverSnap.data() as Record<string, unknown>;
           const legacyIssue = detectLegacyCloudDocIssue(serverData, uid);
@@ -719,20 +896,25 @@ export async function pushCloudProgress(
             const reMerged = mergeAppStates(state, validateAndNormalizeState(serverData));
             const migratedInspection = inspectProgressPayload(reMerged);
             await deleteDoc(ref);
-            await setDoc(ref, {
-              ownerId: uid,
-              version: 2,
-              ...migratedInspection.payload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            return {
-              byteSize: migratedInspection.byteSize,
-              truncatedFields: migratedInspection.truncatedFields,
-              nearLimit: migratedInspection.nearLimit,
-            };
+            await trySetDocWithCompat(migratedInspection.payload);
+            return resultMeta(migratedInspection);
           }
-          diagDetail = diagnoseProgressRuleFailure(serverData, mutableFields, uid);
+          // Non-destructive compatibility fallback for older deployed rules missing optional fields
+          if (await tryCompatUpdateTiers(serverData)) {
+            return resultMeta(inspection);
+          }
+          const schemaDiag = diagnoseProgressRuleFailure(serverData, mutableFields, uid);
+          let touchDiag = 'touch=denied';
+          try {
+            await updateDoc(ref, {updatedAt: serverTimestamp()});
+            touchDiag = 'touch=ok';
+          } catch (touchErr) {
+            touchDiag = `touch=${getFirestoreErrorCode(touchErr) || 'err'}`;
+          }
+          const srvKeysCount = Object.keys(serverData).length;
+          const hasSm = 'syncMeta' in serverData ? 1 : 0;
+          const hasTsFn = isFirestoreTimestampLike(serverData.createdAt) ? 1 : 0;
+          diagDetail = `${schemaDiag};${touchDiag};srv=${srvKeysCount};sm=${hasSm};ts=${hasTsFn}`;
         } catch (recoveryErr) {
           diagDetail = `recovery-err:${getFirestoreErrorCode(recoveryErr) || 'unknown'}`;
         }
@@ -745,11 +927,7 @@ export async function pushCloudProgress(
     }
   }
 
-  return {
-    byteSize: inspection.byteSize,
-    truncatedFields: inspection.truncatedFields,
-    nearLimit: inspection.nearLimit,
-  };
+  return resultMeta(inspection);
 }
 
 export async function subscribeCloudProgress(

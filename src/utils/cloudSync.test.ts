@@ -8,6 +8,7 @@ import {
   diagnoseProgressRuleFailure,
   formatSyncError,
   inspectProgressPayload,
+  omitPayloadKeys,
 } from './cloudSync';
 import {createDefaultState, mergeAppStates} from './storage';
 import {patchSyncMeta} from './syncMerge';
@@ -251,32 +252,49 @@ describe('cloudSync — formatSyncError diagnostics', () => {
 });
 
 describe('cloudSync — Legacy cloud doc detection & rule diagnostics', () => {
+  const fakeTimestamp = {
+    seconds: 1700000000,
+    nanoseconds: 0,
+    toMillis: () => 1700000000000,
+    toDate: () => new Date(1700000000000),
+  };
+
   it('returns null for a valid existing cloud progress document', () => {
     const valid = {
       ownerId: 'uid123',
       version: 2,
-      createdAt: {seconds: 1700000000, nanoseconds: 0},
+      createdAt: fakeTimestamp,
       xp: 50,
     };
     assert.equal(detectLegacyCloudDocIssue(valid, 'uid123'), null);
   });
 
-  it('detects legacy extra keys, missing createdAt, bad version, and mismatched ownerId', () => {
-    const ts = {seconds: 1700000000, nanoseconds: 0};
+  it('detects legacy extra keys, missing or plain-map createdAt, bad version, and mismatched ownerId', () => {
     assert.match(
-      detectLegacyCloudDocIssue({ownerId: 'uid123', version: 2, createdAt: ts, oldField: true}, 'uid123') ?? '',
+      detectLegacyCloudDocIssue(
+        {ownerId: 'uid123', version: 2, createdAt: fakeTimestamp, oldField: true},
+        'uid123'
+      ) ?? '',
       /legacy-extra-keys\(oldField\)/
     );
     assert.equal(
       detectLegacyCloudDocIssue({ownerId: 'uid123', version: 2}, 'uid123'),
       'legacy-createdAt'
     );
+    // Plain object without Timestamp methods fails `data.createdAt is timestamp` in Firestore Rules
     assert.equal(
-      detectLegacyCloudDocIssue({ownerId: 'uid123', version: 1, createdAt: ts}, 'uid123'),
+      detectLegacyCloudDocIssue(
+        {ownerId: 'uid123', version: 2, createdAt: {seconds: 1700000000, nanoseconds: 0}},
+        'uid123'
+      ),
+      'legacy-createdAt'
+    );
+    assert.equal(
+      detectLegacyCloudDocIssue({ownerId: 'uid123', version: 1, createdAt: fakeTimestamp}, 'uid123'),
       'legacy-version(1)'
     );
     assert.equal(
-      detectLegacyCloudDocIssue({ownerId: 'other', version: 2, createdAt: ts}, 'uid123'),
+      detectLegacyCloudDocIssue({ownerId: 'other', version: 2, createdAt: fakeTimestamp}, 'uid123'),
       'legacy-ownerId'
     );
   });
@@ -287,9 +305,18 @@ describe('cloudSync — Legacy cloud doc detection & rule diagnostics', () => {
     const existing = {
       ownerId: 'uid123',
       version: 2,
-      createdAt: {seconds: 1700000000, nanoseconds: 0},
+      createdAt: fakeTimestamp,
     };
     assert.equal(diagnoseProgressRuleFailure(existing, payload, 'uid123'), 'schema-ok-check-rules');
+  });
+
+  it('omits optional compatibility keys cleanly without mutating the source payload', () => {
+    const state = createDefaultState('2026-12-06');
+    const payload = buildMutableProgressPayload(state);
+    const withoutSyncMeta = omitPayloadKeys(payload as unknown as Record<string, unknown>, ['syncMeta']);
+    assert.equal('syncMeta' in withoutSyncMeta, false);
+    assert.equal('xp' in withoutSyncMeta, true);
+    assert.equal('syncMeta' in payload, true);
   });
 });
 

@@ -221,5 +221,22 @@ describe('Firestore Emulator — Multi-Device LWW/Tombstone Sync & Rules', async
 
     assert.equal(convergedA.customDecks.length, 0, 'Deleted custom deck must stay deleted');
     assert.equal(convergedA.cardNotes.k1, undefined, 'Deleted cardNote must stay deleted');
+
+    // Verify full production buildMutableProgressPayload updateDoc passes every firestore.rules check
+    const {buildMutableProgressPayload} = await import('../src/utils/cloudSync');
+    const fullMutable = buildMutableProgressPayload({
+      ...convergedA,
+      xp: 125,
+      streak: 2,
+      bestStreak: 2,
+      masteredKanji: ['k1', 'k2'],
+      profile: {displayName: 'Learner A', avatarColor: '#0284c7'},
+    });
+    await updateDoc(progRef, {
+      ...fullMutable,
+      updatedAt: serverTimestamp(),
+    });
+    const finalSnap = await getDoc(progRef);
+    assert.equal(finalSnap.data()?.xp, 125);
   });
 });
