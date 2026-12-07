@@ -48,6 +48,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           globIgnores: ['**/assets/aistudio/**', '**/audio/listening/**'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,

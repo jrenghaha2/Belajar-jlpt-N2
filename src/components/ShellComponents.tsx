@@ -831,7 +831,7 @@ export function ProfileModal({
                     <div className="font-semibold">{formattedError.summary}</div>
                     <p className="leading-relaxed opacity-90">{formattedError.hint}</p>
                     {formattedError.diagnostic && (
-                      <div className="truncate pt-0.5 font-mono text-[10px] opacity-75">
+                      <div className="break-words pt-0.5 font-mono text-[10px] opacity-75">
                         Detail: {formattedError.diagnostic}
                       </div>
                     )}
