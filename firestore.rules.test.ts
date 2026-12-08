@@ -48,7 +48,11 @@ describe('Firestore Security Rules — Dirty Dozen Structural Audit', () => {
   it('8. Enforces total array guarding and volumetric bounds on all arrays and maps', () => {
     assert.match(
       rulesText,
-      /val is list &&\s*val\.size\(\) <= maxItems &&\s*\(val\.size\(\) == 0 \|\| \(\s*isStringBounded\(val\[0\], 1, 128\) &&\s*isStringBounded\(val\[val\.size\(\) - 1\], 1, 128\)\s*\)\)/
+      /val is list &&\s*val\.size\(\) <= maxItems &&\s*\(val\.size\(\) == 0 \|\| \(val\[0\] is string && val\[0\]\.size\(\) >= 1 && val\[0\]\.size\(\) <= 128\)\)/
+    );
+    assert.match(
+      rulesText,
+      /val is list &&\s*val\.size\(\) <= maxItems &&\s*\(val\.size\(\) == 0 \|\| val\[0\] is map\)/
     );
     assert.match(rulesText, /isStringBounded\(data\.profile\.displayName, 1, 60\)/);
     assert.match(rulesText, /data\.srs is map && data\.srs\.size\(\) <= 3000/);

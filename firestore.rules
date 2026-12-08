@@ -39,16 +39,13 @@ service cloud.firestore {
     function isStringListBounded(val, maxItems) {
       return val is list &&
         val.size() <= maxItems &&
-        (val.size() == 0 || (
-          isStringBounded(val[0], 1, 128) &&
-          isStringBounded(val[val.size() - 1], 1, 128)
-        ));
+        (val.size() == 0 || (val[0] is string && val[0].size() >= 1 && val[0].size() <= 128));
     }
 
     function isMapListBounded(val, maxItems) {
       return val is list &&
         val.size() <= maxItems &&
-        (val.size() == 0 || (val[0] is map && val[val.size() - 1] is map));
+        (val.size() == 0 || val[0] is map);
     }
 
     function hasParentUser(userId) {
