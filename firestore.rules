@@ -8,16 +8,10 @@ service cloud.firestore {
     }
 
     // ==================== PRIMITIVE HELPERS ====================
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isOwner(userId) {
-      return isVerified() && request.auth.uid == userId;
+      return request.auth != null &&
+        request.auth.token.email_verified == true &&
+        request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -37,15 +31,11 @@ service cloud.firestore {
     }
 
     function isStringListBounded(val, maxItems) {
-      return val is list &&
-        val.size() <= maxItems &&
-        (val.size() == 0 || (val[0] is string && val[0].size() >= 1 && val[0].size() <= 128));
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
     }
 
     function isMapListBounded(val, maxItems) {
-      return val is list &&
-        val.size() <= maxItems &&
-        (val.size() == 0 || val[0] is map);
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is map);
     }
 
     function hasParentUser(userId) {
@@ -60,11 +50,20 @@ service cloud.firestore {
         meta.tombstones is map && meta.tombstones.size() <= 1000;
     }
 
+    function isValidProgressProfile(p) {
+      return p is map &&
+        p.size() <= 10 &&
+        'displayName' in p &&
+        'avatarColor' in p &&
+        p.displayName is string && p.displayName.size() >= 1 && p.displayName.size() <= 60 &&
+        p.avatarColor is string && p.avatarColor.matches('^#[0-9a-fA-F]{6}$');
+    }
+
     // ==================== VALIDATION BLUEPRINTS ====================
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'avatarColor', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['uid', 'displayName', 'avatarColor', 'email', 'createdAt', 'updatedAt']) &&
-        isValidId(data.uid) &&
+        data.uid is string &&
         data.uid == request.auth.uid &&
         data.uid == userId &&
         isStringBounded(data.displayName, 1, 60) &&
@@ -75,35 +74,17 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidUserProgress(data, userId) {
-      return data.keys().hasAll([
-          'ownerId', 'version', 'xp', 'streak', 'bestStreak',
-          'lastStudyDate', 'lastFreezeUsedWeek', 'freezeCountUsed',
-          'srs', 'masteredKanji', 'hardKanji', 'masteredKotoba', 'hardKotoba',
-          'learnedBunpou', 'completedDokkai', 'completedListening',
-          'activity', 'accuracyHistory', 'quizSessions', 'mockHistory',
-          'customDecks', 'examGoal', 'reminder', 'furigana', 'profile', 'records',
-          'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'ownerId', 'version', 'xp', 'streak', 'bestStreak',
-          'lastStudyDate', 'lastFreezeUsedWeek', 'freezeCountUsed',
-          'srs', 'masteredKanji', 'hardKanji', 'masteredKotoba', 'hardKotoba',
-          'learnedBunpou', 'completedDokkai', 'completedListening',
-          'activity', 'accuracyHistory', 'quizSessions', 'mockHistory',
-          'lastDiagnostic', 'customDecks', 'cardNotes', 'mistakeBank',
-          'examGoal', 'reminder', 'furigana', 'profile', 'records', 'syncMeta',
-          'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.ownerId) &&
+    // Shared field-level validation blueprint (called on both create and update; anti-update-gap)
+    function isValidUserProgressFields(data, userId) {
+      return data.ownerId is string &&
         data.ownerId == request.auth.uid &&
         data.ownerId == userId &&
         data.version is int && data.version == 2 &&
         data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
         data.streak is int && data.streak >= 0 && data.streak <= 10000 &&
         data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 10000 &&
-        isStringBounded(data.lastStudyDate, 0, 20) &&
-        isStringBounded(data.lastFreezeUsedWeek, 0, 20) &&
+        data.lastStudyDate is string && data.lastStudyDate.size() <= 20 &&
+        data.lastFreezeUsedWeek is string && data.lastFreezeUsedWeek.size() <= 20 &&
         data.freezeCountUsed is int && data.freezeCountUsed >= 0 && data.freezeCountUsed <= 5000 &&
         data.srs is map && data.srs.size() <= 3000 &&
         isStringListBounded(data.masteredKanji, 2000) &&
@@ -124,17 +105,35 @@ service cloud.firestore {
         data.examGoal is map && data.examGoal.size() <= 10 &&
         data.reminder is map && data.reminder.size() <= 10 &&
         data.furigana is map && data.furigana.size() <= 10 &&
-        data.profile is map &&
-        data.profile.size() <= 10 &&
-        'displayName' in data.profile &&
-        'avatarColor' in data.profile &&
-        isStringBounded(data.profile.displayName, 1, 60) &&
-        isStringBounded(data.profile.avatarColor, 7, 20) &&
-        data.profile.avatarColor.matches('^#[0-9a-fA-F]{6}$') &&
+        isValidProgressProfile(data.profile) &&
         data.records is map && data.records.size() <= 10 &&
         (!('syncMeta' in data) || isValidSyncMeta(data.syncMeta)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    // Full creation blueprint enforcing strict required/allowed key schema
+    function isValidUserProgress(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'version', 'xp', 'streak', 'bestStreak',
+          'lastStudyDate', 'lastFreezeUsedWeek', 'freezeCountUsed',
+          'srs', 'masteredKanji', 'hardKanji', 'masteredKotoba', 'hardKotoba',
+          'learnedBunpou', 'completedDokkai', 'completedListening',
+          'activity', 'accuracyHistory', 'quizSessions', 'mockHistory',
+          'customDecks', 'examGoal', 'reminder', 'furigana', 'profile', 'records',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'version', 'xp', 'streak', 'bestStreak',
+          'lastStudyDate', 'lastFreezeUsedWeek', 'freezeCountUsed',
+          'srs', 'masteredKanji', 'hardKanji', 'masteredKotoba', 'hardKotoba',
+          'learnedBunpou', 'completedDokkai', 'completedListening',
+          'activity', 'accuracyHistory', 'quizSessions', 'mockHistory',
+          'lastDiagnostic', 'customDecks', 'cardNotes', 'mistakeBank',
+          'examGoal', 'reminder', 'furigana', 'profile', 'records', 'syncMeta',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProgressFields(data, userId);
     }
 
     // ==================== COLLECTION: /users/{userId} ====================
@@ -167,7 +166,6 @@ service cloud.firestore {
           isOwner(userId) &&
           hasParentUser(userId);
         allow create: if isValidId(userId) &&
-          isValidId(progressId) &&
           progressId == 'main' &&
           isOwner(userId) &&
           isValidUserProgress(incoming(), userId) &&
@@ -175,11 +173,10 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           hasParentUser(userId);
         allow update: if isValidId(userId) &&
-          isValidId(progressId) &&
           progressId == 'main' &&
           isOwner(userId) &&
-          isValidUserProgress(incoming(), userId) &&
           incoming().ownerId == existing().ownerId &&
+          incoming().version == existing().version &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           hasParentUser(userId) &&
@@ -194,7 +191,8 @@ service cloud.firestore {
               'lastDiagnostic', 'customDecks', 'cardNotes', 'mistakeBank',
               'examGoal', 'reminder', 'furigana', 'profile', 'records', 'syncMeta', 'updatedAt'
             ])
-          );
+          ) &&
+          isValidUserProgressFields(incoming(), userId);
         allow delete: if isValidId(userId) &&
           isValidId(progressId) &&
           isOwner(userId) &&

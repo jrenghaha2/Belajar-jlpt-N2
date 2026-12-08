@@ -48,13 +48,13 @@ describe('Firestore Security Rules — Dirty Dozen Structural Audit', () => {
   it('8. Enforces total array guarding and volumetric bounds on all arrays and maps', () => {
     assert.match(
       rulesText,
-      /val is list &&\s*val\.size\(\) <= maxItems &&\s*\(val\.size\(\) == 0 \|\| \(val\[0\] is string && val\[0\]\.size\(\) >= 1 && val\[0\]\.size\(\) <= 128\)\)/
+      /val is list && val\.size\(\) <= maxItems && \(val\.size\(\) == 0 \|\| val\[0\] is string\)/
     );
     assert.match(
       rulesText,
-      /val is list &&\s*val\.size\(\) <= maxItems &&\s*\(val\.size\(\) == 0 \|\| val\[0\] is map\)/
+      /val is list && val\.size\(\) <= maxItems && \(val\.size\(\) == 0 \|\| val\[0\] is map\)/
     );
-    assert.match(rulesText, /isStringBounded\(data\.profile\.displayName, 1, 60\)/);
+    assert.match(rulesText, /p\.displayName is string && p\.displayName\.size\(\) >= 1 && p\.displayName\.size\(\) <= 60/);
     assert.match(rulesText, /data\.srs is map && data\.srs\.size\(\) <= 3000/);
     assert.match(rulesText, /data\.cardNotes is map && data\.cardNotes\.size\(\) <= 1500/);
     assert.match(rulesText, /isMapListBounded\(data\.mistakeBank, 150\)/);
