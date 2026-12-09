@@ -25,9 +25,9 @@ describe('Multi-device LWW & Tombstone Sync Merge', () => {
         cards: [
           {
             id: 'c1',
-            front: '勃つ',
-            reading: 'たつ',
-            meaning: 'bangkit',
+            front: '勃発',
+            reading: 'ぼっぱつ',
+            meaning: 'meletus tiba-tiba',
             createdAt: new Date(T1).toISOString(),
           },
         ],

@@ -32,6 +32,8 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.0",
+    "kuromoji": "^0.1.2",
+    "lindera-wasm-unidic-nodejs": "^2.3.4",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

@@ -424,7 +424,7 @@ const EXTRA_N2_KANJI_RAW: RawKanjiChar[] = [
   ['番', ['バン'], [], 'nomor, giliran, jaga', 12, '田 (sawah)', [['番組', 'ばんぐみ', 'acara TV/radio'], ['番号', 'ばんごう', 'nomor'], ['定番', 'ていばん', 'pilihan klasik/andalan']]],
   ['号', ['ゴウ'], [], 'nomor, edisi, kode, aba-aba', 5, '口 (mulut)', [['信号', 'しんごう', 'lampu lalu lintas/sinyal'], ['番号', 'ばんごう', 'nomor'], ['記号', 'きごう', 'simbol/tanda']]],
   ['標', ['ヒョウ'], [], 'penanda, pedoman', 15, '木 (pohon)', [['標識', 'ひょうしき', 'rambu lalu lintas'], ['商標', 'しょうひょう', 'merek dagang'], ['目標', 'もくひょう', 'tujuan']]],
-  ['勃', ['ボツ'], ['おこ.る', 'た.つ'], 'bangkit tiba-tiba, meletus, tegak', 9, '力 (tenaga)', [['勃つ', 'たつ', 'bangkit tiba-tiba / berdiri tegak'], ['勃発', 'ぼっぱつ', 'meletus tiba-tiba'], ['勃興', 'ぼっこう', 'kebangkitan pesat']]],
+  ['勃', ['ボツ'], ['おこ.る'], 'bangkit tiba-tiba, meletus', 9, '力 (tenaga)', [['勃発', 'ぼっぱつ', 'meletus tiba-tiba'], ['勃興', 'ぼっこう', 'kebangkitan pesat']]],
 ];
 
 export const KANJI_CHARS_EXTRA: KanjiCharItem[] = EXTRA_N2_KANJI_RAW.map(

@@ -1,6 +1,6 @@
-import type {AppState, SrsCardState} from '../types';
+import type {AppState, MistakeRecord, SrsCardState} from '../types';
 import {addDays, toDateKey} from './srs';
-import {sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
+import {MAX_NOTE_LENGTH, sanitizeCardNotes, sanitizeMistakeBank} from './mistakes';
 import {
   createEmptySyncMeta,
   mergeAppStatesWithLwwAndTombstones,
@@ -10,6 +10,155 @@ import {
 export const STORAGE_KEY = 'n2jago.v2';
 export const LEGACY_V1_KEY = 'n2jago.v1';
 export const CORRUPT_BACKUP_PREFIX = 'n2jago.v2.corrupt.';
+
+/**
+ * Retired/removed vocabulary item IDs cleaned safely from user state during normalization.
+ */
+export const REMOVED_VOCAB_IDS: ReadonlySet<string> = new Set(['k1073', 'w387']);
+
+/**
+ * Mapping from deduplicated/retired vocabulary IDs to their single canonical ID.
+ * Preserves existing user SRS, mastery, hard marks, notes, and mistake records.
+ */
+export const VOCAB_ID_ALIASES: Readonly<Record<string, string>> = {
+  k776: 'w100',
+  k900: 'w87',
+  k901: 'w88',
+  k925: 'w95',
+  k930: 'w98',
+  w249: 'k23',
+  w264: 'k17',
+  w266: 'k84',
+  w283: 'k19',
+  w362: 'k992',
+  w363: 'k417',
+  w365: 'k735',
+  w367: 'k616',
+  w382: 'k5',
+  w385: 'k988',
+  w386: 'k987',
+};
+
+export function resolveCanonicalVocabId(id: string): string {
+  return VOCAB_ID_ALIASES[id] ?? id;
+}
+
+function deckForCanonicalVocabId(id: string): 'kanji' | 'kotoba' | null {
+  if (/^k\d+$/.test(id)) return 'kanji';
+  if (/^w\d+$/.test(id)) return 'kotoba';
+  return null;
+}
+
+function pickBetterSrsCard(a: SrsCardState, b: SrsCardState): SrsCardState {
+  let winner: SrsCardState;
+  if (b.reps !== a.reps) {
+    winner = b.reps > a.reps ? b : a;
+  } else if (b.interval !== a.interval) {
+    winner = b.interval > a.interval ? b : a;
+  } else if (b.ease !== a.ease) {
+    winner = b.ease > a.ease ? b : a;
+  } else {
+    winner = b.lastReviewed > a.lastReviewed ? b : a;
+  }
+  const mergedUpdatedAt = Math.max(a.updatedAt ?? 0, b.updatedAt ?? 0);
+  return {
+    ...winner,
+    ...(mergedUpdatedAt > 0 ? {updatedAt: mergedUpdatedAt} : {}),
+  };
+}
+
+function isRemovedMistakeId(mistakeId: string): boolean {
+  if (REMOVED_VOCAB_IDS.has(mistakeId)) return true;
+  const quizMatch = mistakeId.match(/^quiz_[^_]+_(.+)$/);
+  return Boolean(quizMatch && REMOVED_VOCAB_IDS.has(quizMatch[1]));
+}
+
+function remapMistakeId(mistakeId: string): string {
+  if (mistakeId in VOCAB_ID_ALIASES) {
+    return VOCAB_ID_ALIASES[mistakeId];
+  }
+  const quizMatch = mistakeId.match(/^(quiz_[^_]+_)(.+)$/);
+  if (quizMatch && quizMatch[2] in VOCAB_ID_ALIASES) {
+    return `${quizMatch[1]}${VOCAB_ID_ALIASES[quizMatch[2]]}`;
+  }
+  return mistakeId;
+}
+
+function migrateMistakeBank(raw: unknown): MistakeRecord[] {
+  const sanitized = sanitizeMistakeBank(raw);
+  const byId = new Map<string, MistakeRecord>();
+  for (const item of sanitized) {
+    if (isRemovedMistakeId(item.id)) continue;
+    const mappedId = remapMistakeId(item.id);
+    const nextItem: MistakeRecord = mappedId === item.id ? item : {...item, id: mappedId};
+    const existing = byId.get(mappedId);
+    if (!existing) {
+      byId.set(mappedId, nextItem);
+    } else {
+      const newer = nextItem.lastWrongAt > existing.lastWrongAt ? nextItem : existing;
+      byId.set(mappedId, {
+        ...newer,
+        wrongCount: Math.min(999, Math.max(existing.wrongCount, nextItem.wrongCount)),
+      });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => (a.lastWrongAt > b.lastWrongAt ? -1 : 1));
+}
+
+function migrateCardNotes(raw: unknown): Record<string, string> {
+  const sanitized = sanitizeCardNotes(raw);
+  const out: Record<string, string> = {};
+  for (const [rawId, note] of Object.entries(sanitized)) {
+    if (REMOVED_VOCAB_IDS.has(rawId)) continue;
+    const canonicalId = resolveCanonicalVocabId(rawId);
+    const prev = out[canonicalId];
+    if (!prev) {
+      out[canonicalId] = note;
+    } else if (prev !== note) {
+      out[canonicalId] = `${prev} | ${note}`.slice(0, MAX_NOTE_LENGTH);
+    }
+  }
+  return out;
+}
+
+function migrateSyncMeta(meta: ReturnType<typeof sanitizeSyncMeta>): ReturnType<typeof sanitizeSyncMeta> {
+  const remapMap = (map: Record<string, number>): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const [key, val] of Object.entries(map)) {
+      const idx = key.indexOf(':');
+      if (idx < 0) {
+        if (REMOVED_VOCAB_IDS.has(key) || isRemovedMistakeId(key)) continue;
+        const mapped = resolveCanonicalVocabId(key);
+        out[mapped] = Math.max(out[mapped] ?? 0, val);
+        continue;
+      }
+      const prefix = key.slice(0, idx);
+      const target = key.slice(idx + 1);
+      if (REMOVED_VOCAB_IDS.has(target) || isRemovedMistakeId(target)) continue;
+
+      let nextPrefix = prefix;
+      let nextTarget = target;
+      if (prefix === 'mistake') {
+        nextTarget = remapMistakeId(target);
+      } else if (target in VOCAB_ID_ALIASES) {
+        nextTarget = VOCAB_ID_ALIASES[target];
+        const targetDeck = deckForCanonicalVocabId(nextTarget);
+        if (prefix === 'mk' || prefix === 'mw') {
+          nextPrefix = targetDeck === 'kotoba' ? 'mw' : 'mk';
+        } else if (prefix === 'hk' || prefix === 'hw') {
+          nextPrefix = targetDeck === 'kotoba' ? 'hw' : 'hk';
+        }
+      }
+      const nextKey = `${nextPrefix}:${nextTarget}`;
+      out[nextKey] = Math.max(out[nextKey] ?? 0, val);
+    }
+    return out;
+  };
+  return {
+    fieldUpdatedAt: remapMap(meta.fieldUpdatedAt),
+    tombstones: remapMap(meta.tombstones),
+  };
+}
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -127,16 +276,25 @@ export function validateAndNormalizeState(raw: unknown, todayKey: string = toDat
       if (!v || typeof v !== 'object') continue;
       const card = v as Record<string, unknown>;
       if (typeof card.id === 'string' && typeof card.due === 'string') {
-        srs[k] = {
-          id: card.id,
-          deck:
-            card.deck === 'kanji' ||
-            card.deck === 'kotoba' ||
-            card.deck === 'bunpou' ||
-            card.deck === 'custom' ||
-            card.deck === 'error'
-              ? card.deck
-              : 'kanji',
+        if (REMOVED_VOCAB_IDS.has(k) || REMOVED_VOCAB_IDS.has(card.id)) continue;
+        const canonicalId = resolveCanonicalVocabId(card.id);
+        const mappedKey = resolveCanonicalVocabId(k);
+        const targetId = mappedKey !== k ? mappedKey : canonicalId;
+        const parsedDeck: SrsCardState['deck'] =
+          card.deck === 'kanji' ||
+          card.deck === 'kotoba' ||
+          card.deck === 'bunpou' ||
+          card.deck === 'custom' ||
+          card.deck === 'error'
+            ? card.deck
+            : 'kanji';
+        const remappedDeck =
+          targetId !== card.id || targetId !== k
+            ? (deckForCanonicalVocabId(targetId) ?? parsedDeck)
+            : parsedDeck;
+        const normalizedCard: SrsCardState = {
+          id: targetId,
+          deck: remappedDeck,
           reps: clampNum(card.reps, 0, 0, 10000),
           interval: clampNum(card.interval, 1, 0, 3650),
           ease: clampNum(card.ease, 2.5, 1.3, 3.0),
@@ -155,9 +313,42 @@ export function validateAndNormalizeState(raw: unknown, todayKey: string = toDat
             ? {updatedAt: Math.round(card.updatedAt)}
             : {}),
         };
+        const existingCard = srs[targetId];
+        srs[targetId] = existingCard ? pickBetterSrsCard(existingCard, normalizedCard) : normalizedCard;
       }
     }
   }
+
+  // Migrate and deduplicate mastered/hard sets across kanji & kotoba decks without ever downgrading mastered status
+  const masteredKanjiSet = new Set<string>();
+  const masteredKotobaSet = new Set<string>();
+  const hardKanjiSet = new Set<string>();
+  const hardKotobaSet = new Set<string>();
+
+  const addToDeckSet = (
+    rawList: unknown,
+    defaultDeck: 'kanji' | 'kotoba',
+    kanjiSet: Set<string>,
+    kotobaSet: Set<string>
+  ) => {
+    for (const rawId of uniqueStrings(rawList)) {
+      if (REMOVED_VOCAB_IDS.has(rawId)) continue;
+      const canonicalId = resolveCanonicalVocabId(rawId);
+      const targetDeck =
+        canonicalId !== rawId ? (deckForCanonicalVocabId(canonicalId) ?? defaultDeck) : defaultDeck;
+      if (targetDeck === 'kotoba') kotobaSet.add(canonicalId);
+      else kanjiSet.add(canonicalId);
+    }
+  };
+
+  addToDeckSet(obj.masteredKanji, 'kanji', masteredKanjiSet, masteredKotobaSet);
+  addToDeckSet(obj.masteredKotoba, 'kotoba', masteredKanjiSet, masteredKotobaSet);
+  addToDeckSet(obj.hardKanji, 'kanji', hardKanjiSet, hardKotobaSet);
+  addToDeckSet(obj.hardKotoba, 'kotoba', hardKanjiSet, hardKotobaSet);
+
+  // Never downgrade mastered status when merging old + canonical IDs
+  for (const id of masteredKanjiSet) hardKanjiSet.delete(id);
+  for (const id of masteredKotobaSet) hardKotobaSet.delete(id);
 
   const eg = (obj.examGoal && typeof obj.examGoal === 'object'
     ? obj.examGoal
@@ -181,10 +372,10 @@ export function validateAndNormalizeState(raw: unknown, todayKey: string = toDat
     lastFreezeUsedWeek: typeof obj.lastFreezeUsedWeek === 'string' ? obj.lastFreezeUsedWeek : '',
     freezeCountUsed: clampNum(obj.freezeCountUsed, 0, 0, 10000),
     srs,
-    masteredKanji: uniqueStrings(obj.masteredKanji),
-    hardKanji: uniqueStrings(obj.hardKanji),
-    masteredKotoba: uniqueStrings(obj.masteredKotoba),
-    hardKotoba: uniqueStrings(obj.hardKotoba),
+    masteredKanji: Array.from(masteredKanjiSet),
+    hardKanji: Array.from(hardKanjiSet),
+    masteredKotoba: Array.from(masteredKotobaSet),
+    hardKotoba: Array.from(hardKotobaSet),
     learnedBunpou: uniqueStrings(obj.learnedBunpou),
     completedDokkai: uniqueStrings(obj.completedDokkai),
     completedListening: uniqueStrings(obj.completedListening),
@@ -208,8 +399,8 @@ export function validateAndNormalizeState(raw: unknown, todayKey: string = toDat
     customDecks: Array.isArray(obj.customDecks)
       ? (obj.customDecks as AppState['customDecks'])
       : [],
-    cardNotes: sanitizeCardNotes(obj.cardNotes),
-    mistakeBank: sanitizeMistakeBank(obj.mistakeBank),
+    cardNotes: migrateCardNotes(obj.cardNotes),
+    mistakeBank: migrateMistakeBank(obj.mistakeBank),
     examGoal: {
       targetLevel: eg.targetLevel === 'N3' ? 'N3' : 'N2',
       examDate:
@@ -253,7 +444,7 @@ export function validateAndNormalizeState(raw: unknown, todayKey: string = toDat
       bestQuizAccuracy: clampNum(rec.bestQuizAccuracy, 0, 0, 100),
       totalSessions: clampNum(rec.totalSessions, 0),
     },
-    syncMeta: sanitizeSyncMeta(obj.syncMeta),
+    syncMeta: migrateSyncMeta(sanitizeSyncMeta(obj.syncMeta)),
   };
 }
 
@@ -266,10 +457,10 @@ export function migrateV1ToV2(v1: Record<string, unknown>, todayKey: string = to
   next.streak = clampNum(v1.streak, 0, 0, 10000);
   next.bestStreak = next.streak;
   next.lastStudyDate = typeof v1.last === 'string' ? v1.last : '';
-  next.masteredKanji = uniqueStrings(v1.mk);
-  next.hardKanji = uniqueStrings(v1.hk);
-  next.masteredKotoba = uniqueStrings(v1.mw);
-  next.hardKotoba = uniqueStrings(v1.hw);
+  next.masteredKanji = uniqueStrings(v1.mk).filter((id) => !REMOVED_VOCAB_IDS.has(id));
+  next.hardKanji = uniqueStrings(v1.hk).filter((id) => !REMOVED_VOCAB_IDS.has(id));
+  next.masteredKotoba = uniqueStrings(v1.mw).filter((id) => !REMOVED_VOCAB_IDS.has(id));
+  next.hardKotoba = uniqueStrings(v1.hw).filter((id) => !REMOVED_VOCAB_IDS.has(id));
   next.learnedBunpou = uniqueStrings(v1.lg);
   next.completedDokkai = uniqueStrings(v1.rd);
 
@@ -313,7 +504,7 @@ export function migrateV1ToV2(v1: Record<string, unknown>, todayKey: string = to
       lastRating: 'good',
     };
   }
-  return next;
+  return validateAndNormalizeState(next, todayKey);
 }
 
 export interface LoadAppStateResult {

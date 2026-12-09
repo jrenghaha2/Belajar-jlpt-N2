@@ -16,6 +16,8 @@ export interface KanjiVocabItem {
     c: string;
     w: [string, string, string][];
   };
+  collocations?: [string, string][];
+  reg?: string;
 }
 
 export interface KanjiCharItem {

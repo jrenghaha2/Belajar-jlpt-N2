@@ -6,6 +6,7 @@ import {
   createDefaultState,
   getDefaultExamDate,
   loadAppState,
+  validateAndNormalizeState,
   type StorageLike,
 } from './storage';
 import {CLOUD_PAYLOAD_WARN_BYTES, inspectProgressPayload} from './cloudSync';
@@ -107,4 +108,255 @@ test('inspectProgressPayload reports accurate byteSize, truncation, and 1 MiB ne
     `Expected >= ${CLOUD_PAYLOAD_WARN_BYTES} bytes, got ${heavyCheck.byteSize}`
   );
   assert.equal(heavyCheck.nearLimit, true);
+});
+
+test('validateAndNormalizeState safely removes retired IDs k1073 and w387 from all progress structures', () => {
+  const raw = {
+    version: 2,
+    srs: {
+      k1073: {
+        id: 'k1073',
+        deck: 'kanji',
+        reps: 4,
+        interval: 12,
+        ease: 2.5,
+        lapses: 0,
+        due: '2026-06-01',
+        lastReviewed: '2026-05-20',
+      },
+      w387: {
+        id: 'w387',
+        deck: 'kotoba',
+        reps: 2,
+        interval: 6,
+        ease: 2.4,
+        lapses: 1,
+        due: '2026-06-02',
+        lastReviewed: '2026-05-27',
+      },
+      k1074: {
+        id: 'k1074',
+        deck: 'kanji',
+        reps: 3,
+        interval: 10,
+        ease: 2.5,
+        lapses: 0,
+        due: '2026-06-05',
+        lastReviewed: '2026-05-26',
+      },
+    },
+    masteredKanji: ['k1073', 'k1074'],
+    hardKanji: ['k1073', 'k1'],
+    masteredKotoba: ['w387', 'w1'],
+    hardKotoba: ['w387', 'w2'],
+    cardNotes: {
+      k1073: 'catatan lama k1073',
+      w387: 'catatan lama w387',
+      k1074: 'catatan tetap ada',
+    },
+    mistakeBank: [
+      {
+        id: 'k1073',
+        source: 'quiz',
+        categoryLabel: 'Kuis',
+        prompt: '勃つ',
+        options: ['A', 'B'],
+        correctIndex: 0,
+        explanation: 'old',
+        wrongCount: 1,
+        lastWrongAt: '2026-05-01T00:00:00.000Z',
+      },
+      {
+        id: 'quiz_k2m_w387',
+        source: 'quiz',
+        categoryLabel: 'Kuis',
+        prompt: '勃つ',
+        options: ['A', 'B'],
+        correctIndex: 0,
+        explanation: 'old',
+        wrongCount: 2,
+        lastWrongAt: '2026-05-02T00:00:00.000Z',
+      },
+      {
+        id: 'quiz_k2m_k1074',
+        source: 'quiz',
+        categoryLabel: 'Kuis',
+        prompt: '勃発',
+        options: ['A', 'B'],
+        correctIndex: 0,
+        explanation: 'keep',
+        wrongCount: 1,
+        lastWrongAt: '2026-05-03T00:00:00.000Z',
+      },
+    ],
+  };
+
+  const normalized = validateAndNormalizeState(raw, '2026-05-30');
+  assert.equal(normalized.srs.k1073, undefined);
+  assert.equal(normalized.srs.w387, undefined);
+  assert.ok(normalized.srs.k1074, 'Unrelated SRS card k1074 must remain intact');
+  assert.deepEqual(normalized.masteredKanji, ['k1074']);
+  assert.deepEqual(normalized.hardKanji, ['k1']);
+  assert.deepEqual(normalized.masteredKotoba, ['w1']);
+  assert.deepEqual(normalized.hardKotoba, ['w2']);
+  assert.deepEqual(normalized.cardNotes, {k1074: 'catatan tetap ada'});
+  assert.deepEqual(
+    normalized.mistakeBank.map((m) => m.id),
+    ['quiz_k2m_k1074']
+  );
+});
+
+test('validateAndNormalizeState migrates aliased vocab IDs and merges dual-ID progress without downgrading mastered status', () => {
+  const raw = {
+    version: 2,
+    srs: {
+      // Single-ID migration: k901 (kanji) -> w88 (kotoba)
+      k901: {
+        id: 'k901',
+        deck: 'kanji',
+        reps: 5,
+        interval: 21,
+        ease: 2.6,
+        lapses: 0,
+        due: '2026-06-20',
+        lastReviewed: '2026-05-30',
+      },
+      // Dual-ID collision (kanji -> kotoba): k900 has higher reps than w87
+      k900: {
+        id: 'k900',
+        deck: 'kanji',
+        reps: 6,
+        interval: 30,
+        ease: 2.7,
+        lapses: 0,
+        due: '2026-07-01',
+        lastReviewed: '2026-05-30',
+      },
+      w87: {
+        id: 'w87',
+        deck: 'kotoba',
+        reps: 2,
+        interval: 6,
+        ease: 2.3,
+        lapses: 1,
+        due: '2026-06-05',
+        lastReviewed: '2026-05-29',
+      },
+      // Dual-ID collision (kotoba -> kanji): same reps, k23 has longer interval than w249
+      k23: {
+        id: 'k23',
+        deck: 'kanji',
+        reps: 4,
+        interval: 18,
+        ease: 2.5,
+        lapses: 0,
+        due: '2026-06-18',
+        lastReviewed: '2026-05-28',
+      },
+      w249: {
+        id: 'w249',
+        deck: 'kotoba',
+        reps: 4,
+        interval: 9,
+        ease: 2.4,
+        lapses: 1,
+        due: '2026-06-09',
+        lastReviewed: '2026-05-30',
+      },
+    },
+    // User mastered old k900, while canonical w87 was marked hard -> must stay mastered & not hard!
+    masteredKanji: ['k900'],
+    hardKotoba: ['w87', 'w249'],
+    // User mastered canonical k23, while old w249 was marked hard -> must stay mastered & not hard!
+    masteredKotoba: ['w264'],
+    hardKanji: ['k17', 'k901'],
+    cardNotes: {
+      k900: 'catatan kanji sokushin',
+      w87: 'catatan kotoba sokushin',
+      w249: 'catatan fleksibel',
+    },
+    mistakeBank: [
+      {
+        id: 'quiz_k2m_k900',
+        source: 'quiz',
+        categoryLabel: 'Kuis',
+        prompt: '促進',
+        options: ['A', 'B'],
+        correctIndex: 0,
+        explanation: 'exp1',
+        wrongCount: 3,
+        lastWrongAt: '2026-05-25T00:00:00.000Z',
+      },
+      {
+        id: 'quiz_k2m_w87',
+        source: 'quiz',
+        categoryLabel: 'Kuis',
+        prompt: '促進',
+        options: ['A', 'B'],
+        correctIndex: 0,
+        explanation: 'exp2',
+        wrongCount: 1,
+        lastWrongAt: '2026-05-29T00:00:00.000Z',
+      },
+      {
+        id: 'w249',
+        source: 'quiz',
+        categoryLabel: 'Kuis',
+        prompt: '柔軟',
+        options: ['A', 'B'],
+        correctIndex: 0,
+        explanation: 'exp3',
+        wrongCount: 2,
+        lastWrongAt: '2026-05-28T00:00:00.000Z',
+      },
+    ],
+  };
+
+  const normalized = validateAndNormalizeState(raw, '2026-05-30');
+
+  // Old IDs removed from SRS
+  assert.equal(normalized.srs.k900, undefined);
+  assert.equal(normalized.srs.k901, undefined);
+  assert.equal(normalized.srs.w249, undefined);
+
+  // Single-ID migration kept progress and fixed deck
+  assert.equal(normalized.srs.w88?.id, 'w88');
+  assert.equal(normalized.srs.w88?.deck, 'kotoba');
+  assert.equal(normalized.srs.w88?.reps, 5);
+
+  // Dual-ID collision picked highest reps (k900 reps=6 > w87 reps=2)
+  assert.equal(normalized.srs.w87?.id, 'w87');
+  assert.equal(normalized.srs.w87?.deck, 'kotoba');
+  assert.equal(normalized.srs.w87?.reps, 6);
+  assert.equal(normalized.srs.w87?.interval, 30);
+
+  // Dual-ID collision tie on reps picked longest interval (k23 interval=18 > w249 interval=9)
+  assert.equal(normalized.srs.k23?.id, 'k23');
+  assert.equal(normalized.srs.k23?.deck, 'kanji');
+  assert.equal(normalized.srs.k23?.interval, 18);
+
+  // Mastered status never downgraded; hard status migrated cleanly when not mastered
+  assert.ok(normalized.masteredKotoba.includes('w87'));
+  assert.ok(!normalized.hardKotoba.includes('w87'));
+  assert.ok(normalized.masteredKanji.includes('k17'));
+  assert.ok(!normalized.hardKanji.includes('k17'));
+  assert.ok(normalized.hardKotoba.includes('w88'));
+  assert.ok(!normalized.hardKanji.includes('k901'));
+  assert.ok(normalized.hardKanji.includes('k23'));
+  assert.ok(!normalized.hardKotoba.includes('w249'));
+
+  // Notes migrated and combined without loss
+  assert.equal(normalized.cardNotes.k900, undefined);
+  assert.equal(normalized.cardNotes.w249, undefined);
+  assert.ok(normalized.cardNotes.w87?.includes('catatan kanji sokushin'));
+  assert.ok(normalized.cardNotes.w87?.includes('catatan kotoba sokushin'));
+  assert.equal(normalized.cardNotes.k23, 'catatan fleksibel');
+
+  // Mistakes remapped and deduplicated keeping max wrongCount & latest timestamp
+  const sokushinMistake = normalized.mistakeBank.find((m) => m.id === 'quiz_k2m_w87');
+  assert.ok(sokushinMistake);
+  assert.equal(sokushinMistake.wrongCount, 3);
+  assert.equal(sokushinMistake.lastWrongAt, '2026-05-29T00:00:00.000Z');
+  assert.ok(normalized.mistakeBank.some((m) => m.id === 'k23'));
+  assert.ok(!normalized.mistakeBank.some((m) => m.id === 'quiz_k2m_k900' || m.id === 'w249'));
 });

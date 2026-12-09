@@ -80,18 +80,127 @@ test('KANJI_CHARS has >=400 unique kanji, includes 勃, and every character matc
   assert.ok(seenChars.has('勃'), 'Kanji 勃 must be present in KANJI_CHARS');
 });
 
-test('Kotoba & Kanji Vocab lists include 勃つ and have unique IDs', () => {
+test('Kotoba & Kanji Vocab lists exclude 勃つ, include 勃発/勃興, and have unique IDs', () => {
   assert.equal(new Set(KANJI_VOCAB.map((k) => k.id)).size, KANJI_VOCAB.length);
   assert.equal(new Set(KOTOBA_LIST.map((k) => k.id)).size, KOTOBA_LIST.length);
   assert.equal(new Set(ONOMATOPOEIA_LIST.map((o) => o.word)).size, ONOMATOPOEIA_LIST.length);
 
   assert.ok(
-    KOTOBA_LIST.some((w) => w.k === '勃つ'),
-    'Kotoba list must include 勃つ'
+    !KOTOBA_LIST.some((w) => w.k === '勃つ' || w.id === 'w387'),
+    'Kotoba list must not include 勃つ (w387)'
   );
   assert.ok(
-    KANJI_VOCAB.some((w) => w.k === '勃つ'),
-    'Kanji vocab list must include 勃つ'
+    !KANJI_VOCAB.some((w) => w.k === '勃つ' || w.id === 'k1073'),
+    'Kanji vocab list must not include 勃つ (k1073)'
+  );
+
+  const allVocab = [...KANJI_VOCAB, ...KOTOBA_LIST];
+  assert.ok(
+    allVocab.some((w) => w.k === '勃発'),
+    'Vocab lists must include 勃発'
+  );
+  assert.ok(
+    allVocab.some((w) => w.k === '勃興'),
+    'Vocab lists must include 勃興'
+  );
+
+  const botsuKanji = KANJI_CHARS.find((c) => c.char === '勃');
+  assert.ok(botsuKanji, 'Kanji 勃 must exist in KANJI_CHARS');
+  const compoundWords = botsuKanji.compounds.map((c) => c.word);
+  assert.ok(compoundWords.includes('勃発'), 'Kanji 勃 must include compound 勃発');
+  assert.ok(compoundWords.includes('勃興'), 'Kanji 勃 must include compound 勃興');
+  assert.ok(!compoundWords.includes('勃つ'), 'Kanji 勃 must not include compound 勃つ');
+});
+
+test('KANJI_VOCAB and KOTOBA_LIST have zero duplicate headwords and all DIAGNOSTIC_BANK tags point to existing IDs', () => {
+  const kanjiHeadwords = new Set(KANJI_VOCAB.map((k) => k.k));
+  const overlaps = KOTOBA_LIST.filter((w) => kanjiHeadwords.has(w.k)).map((w) => w.k);
+  assert.deepEqual(
+    overlaps,
+    [],
+    `Found duplicate headwords across KANJI_VOCAB and KOTOBA_LIST: ${overlaps.join(', ')}`
+  );
+
+  const validIds = new Set<string>([
+    ...KANJI_VOCAB.map((k) => k.id),
+    ...KOTOBA_LIST.map((w) => w.id),
+    ...BUNPOU_LIST.map((b) => b.id),
+  ]);
+  const brokenTags: string[] = [];
+  for (const q of DIAGNOSTIC_BANK) {
+    for (const tag of q.tags ?? []) {
+      if (!validIds.has(tag)) {
+        brokenTags.push(`${q.id}:${tag}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    brokenTags,
+    [],
+    `DIAGNOSTIC_BANK contains tags referencing missing IDs: ${brokenTags.join(', ')}`
+  );
+});
+
+test('Every KANJI_VOCAB and KOTOBA_LIST example (ex/ex2) contains its headword or stem unless explicitly whitelisted as kana-preferred', () => {
+  // Explicit whitelist for headwords whose kanji form uses non-Joyo reading and is standardly written in kana in modern Japanese & JLPT N2
+  const KANA_PREFERRED_EXAMPLE_IDS: Record<string, string> = {
+    w336: '凡そ lazim ditulis kana (およそ) karena bacaan およそ adalah hyougai-kun',
+  };
+
+  const containsHeadwordOrStem = (sentence: string, k: string): boolean => {
+    const cleanK = k.replace(/[〜～]/g, '');
+    if (sentence.includes(cleanK)) return true;
+    // Kanji+okurigana stem (strip trailing hiragana okurigana for conjugated forms)
+    const kanjiStem = cleanK.replace(/[\u3040-\u309f]+$/, '');
+    if (kanjiStem.length > 0 && sentence.includes(kanjiStem)) return true;
+    // Pure-kana i-adjective stem (e.g., そっけない -> そっけなかった)
+    if (/^[\u3040-\u309f]+い$/.test(cleanK) && cleanK.length >= 3) {
+      if (sentence.includes(cleanK.slice(0, -1))) return true;
+    }
+    return false;
+  };
+
+  const violations: string[] = [];
+
+  for (const item of KANJI_VOCAB) {
+    if (item.id in KANA_PREFERRED_EXAMPLE_IDS) {
+      assert.ok(
+        item.ex.includes(item.r),
+        `Whitelisted kana-preferred item ${item.id} (${item.k}) must contain reading "${item.r}" in ex`
+      );
+      continue;
+    }
+    if (!containsHeadwordOrStem(item.ex, item.k)) {
+      violations.push(`KANJI_VOCAB[${item.id}] (${item.k}) ex="${item.ex}"`);
+    }
+  }
+
+  for (const item of KOTOBA_LIST) {
+    if (item.id in KANA_PREFERRED_EXAMPLE_IDS) {
+      assert.ok(
+        item.ex.includes(item.r),
+        `Whitelisted kana-preferred item ${item.id} (${item.k}) must contain reading "${item.r}" in ex`
+      );
+      if (item.ex2) {
+        assert.ok(
+          item.ex2.includes(item.r),
+          `Whitelisted kana-preferred item ${item.id} (${item.k}) must contain reading "${item.r}" in ex2`
+        );
+      }
+      continue;
+    }
+    if (!containsHeadwordOrStem(item.ex, item.k)) {
+      violations.push(`KOTOBA_LIST[${item.id}] (${item.k}) ex="${item.ex}"`);
+    }
+    if (item.ex2 && !containsHeadwordOrStem(item.ex2, item.k)) {
+      violations.push(`KOTOBA_LIST[${item.id}] (${item.k}) ex2="${item.ex2}"`);
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Found example sentences missing their headword/stem:\n${violations.join('\n')}`
   );
 });
 
@@ -449,3 +558,218 @@ test('sanitizeRubyHtml permits only bare ruby/rt/rp tags and escapes dangerous H
   assert.ok(!xss2.includes('<img'));
   assert.ok(xss2.includes('&lt;img'));
 });
+
+test('Regression: noun+不足 uses rendaku ぶそく and 空 uses あ for 空く/空い vs そら for sky', () => {
+  const byId = new Map<string, {ex: string; exRuby: string; ex2?: string; ex2Ruby?: string}>([
+    ...KANJI_VOCAB.map((k) => [k.id, k] as const),
+    ...KOTOBA_LIST.map((w) => [w.id, w] as const),
+  ]);
+
+  const rendakuCases: Array<[string, string, string]> = [
+    ['k700', '人手不足を補うため派遣社員を受け入れた。', '<ruby>人手不足<rt>ひとでぶそく</rt></ruby>'],
+    ['k897', '睡眠不足は集中力の低下につながる。', '<ruby>睡眠不足<rt>すいみんぶそく</rt></ruby>'],
+    ['k1066', '業界全体で恒常的な人手不足が続いている。', '<ruby>人手不足<rt>ひとでぶそく</rt></ruby>'],
+    ['w110', '予算不足のため、計画は途中で打ち切られた。', '<ruby>予算不足<rt>よさんぶそく</rt></ruby>'],
+    ['w254', '予算不足で計画の継続が困難になった。', '<ruby>予算不足<rt>よさんぶそく</rt></ruby>'],
+  ];
+
+  for (const [id, expectedPlain, expectedRubySnippet] of rendakuCases) {
+    const item = byId.get(id);
+    assert.ok(item, `Missing vocab item ${id}`);
+    assert.equal(item.ex, expectedPlain);
+    assert.equal(stripRubyHtml(item.exRuby), expectedPlain);
+    assert.ok(
+      item.exRuby.includes(expectedRubySnippet),
+      `${id} must contain ${expectedRubySnippet}, got: ${item.exRuby}`
+    );
+    assert.ok(
+      !item.exRuby.includes('<ruby>不足<rt>ふそく</rt></ruby>'),
+      `${id} must not use ふそく after a noun: ${item.exRuby}`
+    );
+  }
+
+  // w58: 席が空いていた -> 空 = あ
+  const w58 = byId.get('w58');
+  assert.ok(w58 && w58.ex2 && w58.ex2Ruby, 'Missing w58 ex2/ex2Ruby');
+  assert.equal(w58.ex2, 'たまたま席が空いていた。');
+  assert.equal(stripRubyHtml(w58.ex2Ruby), 'たまたま席が空いていた。');
+  assert.ok(
+    w58.ex2Ruby.includes('<ruby>空<rt>あ</rt></ruby>いていた'),
+    `w58 ex2Ruby must read 空いていた as あいていた, got: ${w58.ex2Ruby}`
+  );
+
+  // w141 & w289: sky 空 remains そら
+  const w141 = byId.get('w141');
+  assert.ok(w141 && w141.exRuby.includes('<ruby>空<rt>そら</rt></ruby>'));
+  const w289 = byId.get('w289');
+  assert.ok(w289 && w289.exRuby.includes('<ruby>空<rt>そら</rt></ruby>'));
+});
+
+test('Merged canonical vocab entries k23 and k17 preserve collocations from deduplicated kotoba pairs', () => {
+  const k23 = KANJI_VOCAB.find((k) => k.id === 'k23');
+  assert.ok(k23, 'k23 (柔軟) must exist');
+  assert.ok(
+    Array.isArray(k23.collocations) &&
+      k23.collocations.some(([phrase]) => phrase === '柔軟な発想'),
+    `k23 must include collocation 柔軟な発想, got: ${JSON.stringify(k23.collocations)}`
+  );
+
+  const k17 = KANJI_VOCAB.find((k) => k.id === 'k17');
+  assert.ok(k17, 'k17 (迅速) must exist');
+  assert.ok(
+    Array.isArray(k17.collocations) &&
+      k17.collocations.some(([phrase]) => phrase === '迅速に対応する'),
+    `k17 must include collocation 迅速に対応する, got: ${JSON.stringify(k17.collocations)}`
+  );
+  assert.equal(k17.reg, 'Formal');
+});
+
+test('Furigana prevention: all 6 datasets have 0 untagged kanji, 0 hiragana-in-base, 0 partial full-r rubies, 0 adjacent untagged kanji, kana-only rt, and exact plain-text parity', () => {
+  const JUKUJIKUN_HIRA_BASE_WHITELIST = new Set<string>([]);
+  const ADJACENT_KANJI_WHITELIST = new Set<string>([]);
+  const RUBY_PAIR_RE = /<ruby>([^<]+)<rt>([^<]+)<\/rt><\/ruby>/g;
+  const KANJI_RE = /[\u4e00-\u9faf\u3005]/;
+  const HIRA_RE = /[\u3040-\u309f]/;
+  const KANA_ONLY_RE = /^[\u3040-\u309f\u30a0-\u30ffー]+$/;
+  const ADJ_KANJI_RUBY_RE =
+    /([\u4e00-\u9faf\u3005]+<ruby>[^<]+<rt>[^<]+<\/rt><\/ruby>|<ruby>[^<]+<rt>[^<]+<\/rt><\/ruby>[\u4e00-\u9faf\u3005]+)/;
+
+  interface RubyTarget {
+    label: string;
+    html: string;
+    plain?: string;
+    headword?: string;
+    headwordReading?: string;
+  }
+
+  const targets: RubyTarget[] = [
+    ...KANJI_VOCAB.map((k) => ({
+      label: `KANJI_VOCAB[${k.id}].exRuby`,
+      html: k.exRuby,
+      plain: k.ex,
+      headword: k.k,
+      headwordReading: k.r,
+    })),
+    ...KOTOBA_LIST.flatMap((w) => [
+      {
+        label: `KOTOBA_LIST[${w.id}].exRuby`,
+        html: w.exRuby,
+        plain: w.ex,
+        headword: w.k,
+        headwordReading: w.r,
+      },
+      ...(w.ex2Ruby
+        ? [
+            {
+              label: `KOTOBA_LIST[${w.id}].ex2Ruby`,
+              html: w.ex2Ruby,
+              plain: w.ex2,
+              headword: w.k,
+              headwordReading: w.r,
+            },
+          ]
+        : []),
+    ]),
+    ...BUNPOU_LIST.flatMap((b) => [
+      {label: `BUNPOU_LIST[${b.id}].ex`, html: b.ex},
+      ...(b.ex2 ? [{label: `BUNPOU_LIST[${b.id}].ex2`, html: b.ex2}] : []),
+    ]),
+    ...ONOMATOPOEIA_LIST.map((o) => ({
+      label: `ONOMATOPOEIA_LIST[${o.id}].exRuby`,
+      html: o.exRuby,
+      plain: o.ex,
+    })),
+    ...DOKKAI_PASSAGES.flatMap((p) => [
+      ...p.paras.map((para, i) => ({label: `DOKKAI_PASSAGES[${p.id}].paras[${i}]`, html: para})),
+      ...(p.parasB || []).map((para, i) => ({
+        label: `DOKKAI_PASSAGES[${p.id}].parasB[${i}]`,
+        html: para,
+      })),
+    ]),
+    ...LISTENING_QUESTIONS.flatMap((q) =>
+      q.lines.map((ln, i) => ({
+        label: `LISTENING_QUESTIONS[${q.id}].lines[${i}].ruby`,
+        html: ln.ruby,
+        plain: ln.text,
+      }))
+    ),
+  ];
+
+  const untaggedKanji: string[] = [];
+  const hiraInBase: string[] = [];
+  const fullReadingPartialBase: string[] = [];
+  const adjacentKanji: string[] = [];
+  const invalidRt: string[] = [];
+  const plainMismatch: string[] = [];
+
+  for (const t of targets) {
+    assertValidRubyMarkup(t.label, t.html);
+
+    if (t.plain !== undefined && stripRubyHtml(t.html) !== t.plain) {
+      plainMismatch.push(`${t.label}: "${stripRubyHtml(t.html)}" !== "${t.plain}"`);
+    }
+
+    const withoutRubies = t.html.replace(RUBY_PAIR_RE, '');
+    if (KANJI_RE.test(withoutRubies)) {
+      const chars = withoutRubies.match(/[\u4e00-\u9faf\u3005]+/g)?.join(',') ?? '';
+      untaggedKanji.push(`${t.label} (${chars})`);
+    }
+
+    if (ADJ_KANJI_RUBY_RE.test(t.html) && !ADJACENT_KANJI_WHITELIST.has(t.label)) {
+      adjacentKanji.push(`${t.label}: ${t.html.match(ADJ_KANJI_RUBY_RE)?.[0]}`);
+    }
+
+    const cleanK = t.headword?.replace(/[〜～]/g, '');
+    for (const m of t.html.matchAll(RUBY_PAIR_RE)) {
+      const base = m[1];
+      const rt = m[2];
+      if (!KANA_ONLY_RE.test(rt)) {
+        invalidRt.push(`${t.label}: ${m[0]}`);
+      }
+      if (HIRA_RE.test(base) && !JUKUJIKUN_HIRA_BASE_WHITELIST.has(base)) {
+        hiraInBase.push(`${t.label}: ${m[0]}`);
+      }
+      if (cleanK && t.headwordReading && rt === t.headwordReading && base !== cleanK) {
+        fullReadingPartialBase.push(`${t.label} (k=${cleanK}, r=${t.headwordReading}): ${m[0]}`);
+      }
+    }
+  }
+
+  assert.deepEqual(untaggedKanji, [], `Untagged kanji outside <ruby>:\n${untaggedKanji.join('\n')}`);
+  assert.deepEqual(hiraInBase, [], `Hiragana inside ruby base:\n${hiraInBase.join('\n')}`);
+  assert.deepEqual(
+    fullReadingPartialBase,
+    [],
+    `Full-reading <rt> on partial base:\n${fullReadingPartialBase.join('\n')}`
+  );
+  assert.deepEqual(adjacentKanji, [], `Untagged kanji adjacent to <ruby>:\n${adjacentKanji.join('\n')}`);
+  assert.deepEqual(invalidRt, [], `Non-kana <rt> readings:\n${invalidRt.join('\n')}`);
+  assert.deepEqual(plainMismatch, [], `stripRubyHtml !== plain text:\n${plainMismatch.join('\n')}`);
+});
+
+test('Regression: Bagian 5 UniDic-verified reading fixes remain intact', () => {
+  const byId = new Map<string, string>([
+    ...KANJI_VOCAB.map((k) => [`${k.id}:exRuby`, k.exRuby] as const),
+    ...KOTOBA_LIST.flatMap((w) => [
+      [`${w.id}:exRuby`, w.exRuby] as const,
+      ...(w.ex2Ruby ? [[`${w.id}:ex2Ruby`, w.ex2Ruby] as const] : []),
+    ]),
+    ...BUNPOU_LIST.map((b) => [`${b.id}:ex`, b.ex] as const),
+    ...DOKKAI_PASSAGES.flatMap((p) => p.paras.map((t, i) => [`${p.id}:paras[${i}]`, t] as const)),
+  ]);
+
+  assert.ok(byId.get('k10:exRuby')?.includes('<ruby>検討中<rt>けんとうちゅう</rt></ruby>'));
+  assert.ok(byId.get('k32:exRuby')?.includes('<ruby>交渉中<rt>こうしょうちゅう</rt></ruby>'));
+  assert.ok(byId.get('k471:exRuby')?.includes('<ruby>執筆中<rt>しっぴつちゅう</rt></ruby>'));
+  assert.ok(byId.get('w7:ex2Ruby')?.includes('<ruby>方<rt>ほう</rt></ruby>がいい'));
+  assert.ok(byId.get('w289:exRuby')?.includes('<ruby>降<rt>ふ</rt></ruby>りそうだ'));
+  assert.ok(byId.get('p112:ex')?.includes('<ruby>大<rt>たい</rt></ruby>した'));
+  assert.ok(byId.get('r20:paras[3]')?.includes('<ruby>区分<rt>くわ</rt></ruby>け'));
+  assert.ok(byId.get('r20:paras[4]')?.includes('<ruby>集<rt>つど</rt></ruby>える'));
+  assert.ok(byId.get('r21:paras[3]')?.includes('<ruby>不足分<rt>ふそくぶん</rt></ruby>'));
+  assert.ok(byId.get('r21:paras[3]')?.includes('15<ruby>分<rt>ふん</rt></ruby>'));
+  assert.ok(byId.get('r34:paras[0]')?.includes('<ruby>新<rt>あら</rt></ruby>たな'));
+});
+
+
+
