@@ -17,6 +17,7 @@ export interface KanjiVocabItem {
     w: [string, string, string][];
   };
   collocations?: [string, string][];
+  collocationsRuby?: string[];
   reg?: string;
 }
 
@@ -51,6 +52,7 @@ export interface KotobaItem {
   lv: JlptLevel;
   dif: Difficulty;
   collocations?: [string, string][];
+  collocationsRuby?: string[];
   syn?: string;
   reg?: string;
 }
@@ -66,6 +68,7 @@ export interface OnomatopoeiaItem {
   meaning: string;
   nuance: string;
   collocations: [string, string][];
+  collocationsRuby?: string[];
   ex: string;
   exRuby: string;
   exi: string;

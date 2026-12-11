@@ -12,9 +12,10 @@ import {
   Undo2,
   Volume2,
 } from 'lucide-react';
-import {KANJI_CHARS} from '../data';
+import {KANJI_CHARS} from '../data/kanjiChars';
 import type {JlptLevel, KanjiCharItem} from '../types';
 import {speakJapanese} from '../utils/tts';
+import {Jp} from './Jp';
 
 interface Point {
   x: number;
@@ -117,8 +118,15 @@ export function KanjiCharView() {
     [validStrokePaths]
   );
 
+  const resetStrokePractice = () => {
+    setUserStrokes([]);
+    setAnimStep(-1);
+    setIsPlaying(false);
+  };
+
   const handleSelectKanji = (char: string) => {
     setSelectedChar(char);
+    resetStrokePractice();
     setMobileShowDetail(true);
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       window.requestAnimationFrame(() => {
@@ -132,14 +140,8 @@ export function KanjiCharView() {
     const baseIdx = currentFilteredIdx >= 0 ? currentFilteredIdx : 0;
     const nextIdx = (baseIdx + delta + filtered.length) % filtered.length;
     setSelectedChar(filtered[nextIdx].char);
+    resetStrokePractice();
   };
-
-  // Clear canvas strokes when switching kanji
-  useEffect(() => {
-    setUserStrokes([]);
-    setAnimStep(-1);
-    setIsPlaying(false);
-  }, [current.char]);
 
   // Step-by-step stroke order auto-playback
   useEffect(() => {
@@ -234,7 +236,7 @@ export function KanjiCharView() {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Kanji Per Karakter (<span className="jp">漢字単字</span>)
+              Kanji Per Karakter (<Jp>漢字単字</Jp>)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {KANJI_CHARS.length} kanji tunggal N3 &amp; N2 dengan urutan goresan KanjiVG
@@ -260,7 +262,7 @@ export function KanjiCharView() {
         >
           <span>
             Ketuk kanji di bawah, atau buka urutan{' '}
-            <span className="jp text-sm font-bold">{current.char}</span> ({current.strokes} goresan)
+            <Jp className="text-sm font-bold">{current.char}</Jp> ({current.strokes} goresan)
           </span>
           <ChevronRight className="h-4 w-4 shrink-0" />
         </button>
@@ -287,7 +289,7 @@ export function KanjiCharView() {
                     : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
                 }`}
               >
-                <span className="jp text-2xl font-bold">{k.char}</span>
+                <Jp className="text-2xl font-bold">{k.char}</Jp>
                 <span className="mt-0.5 text-[10px] text-slate-500 tabular dark:text-slate-400">
                   {k.lv} · {k.strokes}画
                 </span>
@@ -337,9 +339,9 @@ export function KanjiCharView() {
         <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
             <div className="flex items-center gap-4">
-              <div className="jp flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-4xl font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+              <Jp as="div" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-4xl font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
                 {current.char}
-              </div>
+              </Jp>
               <div>
                 <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   {current.lv} · {current.strokes} Goresan · Radikal {current.radical}
@@ -350,15 +352,15 @@ export function KanjiCharView() {
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                   <span>
                     <strong className="text-slate-500 dark:text-slate-400">Onyomi: </strong>
-                    <span className="jp font-semibold text-sky-700 dark:text-sky-400">
+                    <Jp className="font-semibold text-sky-700 dark:text-sky-400">
                       {current.onyomi.join('、') || '—'}
-                    </span>
+                    </Jp>
                   </span>
                   <span>
                     <strong className="text-slate-500 dark:text-slate-400">Kunyomi: </strong>
-                    <span className="jp font-semibold text-emerald-700 dark:text-emerald-400">
+                    <Jp className="font-semibold text-emerald-700 dark:text-emerald-400">
                       {current.kunyomi.join('、') || '—'}
-                    </span>
+                    </Jp>
                   </span>
                 </div>
               </div>
@@ -413,7 +415,7 @@ export function KanjiCharView() {
                     </g>
                   )}
                   {showGuide && validStrokePaths.length === 0 && (
-                    <text
+                    <text lang="ja"
                       x="54.5"
                       y="84"
                       textAnchor="middle"
@@ -599,7 +601,7 @@ export function KanjiCharView() {
             <div className="sm:col-span-6">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-semibold text-slate-700 uppercase dark:text-slate-300">
-                  Kata Turunan (<span className="jp">熟語</span>)
+                  Kata Turunan (<Jp>熟語</Jp>)
                 </h4>
               </div>
 
@@ -610,12 +612,12 @@ export function KanjiCharView() {
                     className="flex items-center justify-between rounded-lg border border-slate-200 p-2.5 dark:border-slate-800"
                   >
                     <div>
-                      <div className="jp text-base font-bold text-slate-900 dark:text-white">
+                      <Jp as="div" className="text-base font-bold text-slate-900 dark:text-white">
                         {c.word}{' '}
                         <span className="text-xs font-normal text-sky-700 dark:text-sky-400">
                           （{c.reading}）
                         </span>
-                      </div>
+                      </Jp>
                       <div className="text-xs text-slate-600 dark:text-slate-400">{c.meaning}</div>
                     </div>
                     <button

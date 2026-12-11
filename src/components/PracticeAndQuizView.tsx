@@ -1,11 +1,15 @@
 import React, {useMemo, useState} from 'react';
 import {CheckCircle2, RotateCcw, XCircle} from 'lucide-react';
-import {BUNPOU_LIST, DIAGNOSTIC_BANK, KANJI_VOCAB, KOTOBA_LIST, PRACTICE_QUESTIONS} from '../data';
+import {BUNPOU_LIST} from '../data/bunpou';
+import {DIAGNOSTIC_BANK} from '../data/diagnostic';
+import {PRACTICE_QUESTIONS} from '../data/practice';
+import {KANJI_VOCAB, KOTOBA_LIST} from '../data/vocab';
 import type {AppState, DiagnosticQuestion, DiagnosticResult, PracticeQuestionKind} from '../types';
 import type {MistakeInput} from '../utils/mistakes';
 import {checkSentenceOrder, isProductionAnswerCorrect} from '../utils/productionMatch';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 /* ==================== 1. AUTO QUIZ ENGINE ==================== */
 export function QuizEngineView({
@@ -146,9 +150,9 @@ export function QuizEngineView({
             </span>
             <span>Skor: {score}</span>
           </div>
-          <h3 className="jp mt-3 text-lg font-bold text-slate-900 dark:text-white">
+          <Jp as="h3" className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
             {current.prompt}
-          </h3>
+          </Jp>
           <div className="mt-4 space-y-2">
             {current.opts.map((opt, idx) => {
               const isCorrect = idx === current.correctIndex;
@@ -160,7 +164,7 @@ export function QuizEngineView({
                 else if (isPicked) cls = 'border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-500/15 dark:text-rose-200';
               }
               return (
-                <button
+                <button lang="ja"
                   key={idx}
                   type="button"
                   disabled={picked !== null}
@@ -175,9 +179,9 @@ export function QuizEngineView({
           </div>
           {picked !== null && (
             <div className="mt-4 space-y-3">
-              <div className="jp rounded-lg bg-slate-50 p-3 text-xs text-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+              <Jp as="div" className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
                 {current.explain}
-              </div>
+              </Jp>
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -323,7 +327,7 @@ export function ProductionDrillsView({
               <p className="text-xs text-slate-500 dark:text-slate-400">Petunjuk: {item.hint}</p>
             )}
             <div className="flex gap-2">
-              <input
+              <input lang="ja"
                 type="text"
                 value={fillInput}
                 disabled={checked !== null}
@@ -354,7 +358,7 @@ export function ProductionDrillsView({
                 const text = fragIdx !== undefined ? item.fragments![fragIdx] : '';
                 const isStar = slot === item.starPosition;
                 return (
-                  <button
+                  <button lang="ja"
                     key={slot}
                     type="button"
                     disabled={checked !== null || fragIdx === undefined}
@@ -376,7 +380,7 @@ export function ProductionDrillsView({
               {item.fragments.map((frag, fIdx) => {
                 const used = orderSelection.includes(fIdx);
                 return (
-                  <button
+                  <button lang="ja"
                     key={fIdx}
                     type="button"
                     disabled={checked !== null || used}
@@ -427,7 +431,7 @@ export function ProductionDrillsView({
                 else if (isPicked) cls = 'border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-500/15 dark:text-rose-200';
               }
               return (
-                <button
+                <button lang="ja"
                   key={optIdx}
                   type="button"
                   disabled={checked !== null}
@@ -456,12 +460,12 @@ export function ProductionDrillsView({
               <span>{checked ? 'Benar!' : 'Belum tepat'}</span>
             </div>
             {item.kind === 'fill' && item.acceptedAnswers && (
-              <div className="jp mt-1">
+              <Jp as="div" className="mt-1">
                 Jawaban diterima: <strong>{item.acceptedAnswers.join(' / ')}</strong>
-              </div>
+              </Jp>
             )}
             <p className="mt-1.5 leading-relaxed">
-              <RubyText html={item.d} showFurigana={true} />
+              <RubyText html={item.d} showFurigana={showFurigana} />
             </p>
           </div>
         )}
@@ -612,17 +616,19 @@ export function DiagnosticView({
             style={{width: `${((idx + 1) / questions.length) * 100}%`}}
           />
         </div>
-        <h3 className="jp mt-4 text-lg font-bold text-slate-900 dark:text-white">{q.q}</h3>
+        <Jp as="h3" className="mt-4 text-lg font-bold text-slate-900 dark:text-white">
+          <RubyText html={q.q} showFurigana={state.furigana.quiz} />
+        </Jp>
         <div className="mt-4 space-y-2">
           {q.shuffled.options.map((opt, i) => (
-            <button
+            <button lang="ja"
               key={i}
               type="button"
               onClick={() => selectAnswer(i)}
               className="jp flex w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-800 transition hover:border-sky-400 hover:bg-sky-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <span className="font-mono font-bold">{String.fromCharCode(65 + i)}.</span>
-              <span>{opt}</span>
+              <RubyText html={opt} showFurigana={state.furigana.quiz} />
             </button>
           ))}
         </div>

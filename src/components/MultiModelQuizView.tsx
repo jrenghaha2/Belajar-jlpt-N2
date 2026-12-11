@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -14,7 +14,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import {BUNPOU_LIST, KANJI_VOCAB, KOTOBA_LIST} from '../data';
+import {BUNPOU_LIST} from '../data/bunpou';
+import {KANJI_VOCAB, KOTOBA_LIST} from '../data/vocab';
 import type {
   AppState,
   Difficulty,
@@ -34,10 +35,17 @@ import {
   type GeneratedQuizQuestion,
   type QuizVocabEntry,
 } from '../utils/quizMultiModel';
+import {
+  clearQuizDraft,
+  loadQuizDraft,
+  saveQuizDraft,
+  type QuizSessionDraft,
+} from '../utils/examDraft';
 import type {MistakeInput} from '../utils/mistakes';
 import {stripRubyHtml} from '../utils/ruby';
 import {speakJapanese} from '../utils/tts';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 function formatShortDate(iso: string): string {
   try {
@@ -66,6 +74,7 @@ export function MultiModelQuizView({
   onMarkHard,
   onToggleQuizFurigana,
   onAddMistakes,
+  onSessionActiveChange,
 }: {
   state: AppState;
   onSaveSession: (session: QuizSessionRecord) => void;
@@ -73,6 +82,7 @@ export function MultiModelQuizView({
   onMarkHard: (id: string, deck: 'kanji' | 'kotoba' | 'bunpou') => void;
   onToggleQuizFurigana: (enabled: boolean) => void;
   onAddMistakes?: (items: MistakeInput[]) => void;
+  onSessionActiveChange?: (active: boolean) => void;
 }) {
   const [dataset, setDataset] = useState<'kanji' | 'kotoba' | 'bunpou'>('kanji');
   const [levelFilter, setLevelFilter] = useState<'ALL' | JlptLevel>('ALL');
@@ -82,6 +92,7 @@ export function MultiModelQuizView({
 
   // Active quiz session state
   const [stage, setStage] = useState<'setup' | 'run' | 'result'>('setup');
+  const [savedDraft, setSavedDraft] = useState<QuizSessionDraft | null>(() => loadQuizDraft());
   const [questions, setQuestions] = useState<GeneratedQuizQuestion[]>([]);
   const [pos, setPos] = useState(0);
   const [locked, setLocked] = useState(false);
@@ -96,7 +107,7 @@ export function MultiModelQuizView({
 
   const autoAdvanceRef = useRef<number | null>(null);
   const sessionSavedRef = useRef(false);
-  const activeMetaRef = useRef<{
+  const [activeMeta, setActiveMeta] = useState<{
     dataset: 'kanji' | 'kotoba' | 'bunpou';
     scopeLabel: string;
     mode: QuizModeChoice;
@@ -105,8 +116,25 @@ export function MultiModelQuizView({
   useEffect(() => {
     return () => {
       if (autoAdvanceRef.current) window.clearTimeout(autoAdvanceRef.current);
+      onSessionActiveChange?.(false);
     };
-  }, []);
+  }, [onSessionActiveChange]);
+
+  useEffect(() => {
+    onSessionActiveChange?.(stage === 'run');
+  }, [stage, onSessionActiveChange]);
+
+  useEffect(() => {
+    if (stage !== 'run' || questions.length === 0) return;
+    saveQuizDraft({
+      dataset: activeMeta.dataset,
+      scopeLabel: activeMeta.scopeLabel,
+      mode: activeMeta.mode,
+      questions,
+      pos,
+      answersLog,
+    });
+  }, [stage, activeMeta, questions, pos, answersLog]);
 
   const showFurigana = state.furigana.quiz;
 
@@ -176,6 +204,36 @@ export function MultiModelQuizView({
   const sessions = state.quizSessions;
   const perfStats = useMemo(() => computeQuizPerformanceStats(sessions), [sessions]);
 
+  const enterResultStage = useCallback(() => {
+    clearQuizDraft();
+    setSavedDraft(null);
+    setStage('result');
+  }, []);
+
+  const resumeDraft = useCallback((draft: QuizSessionDraft) => {
+    if (autoAdvanceRef.current) window.clearTimeout(autoAdvanceRef.current);
+    sessionSavedRef.current = false;
+    setActiveMeta({
+      dataset: draft.dataset,
+      scopeLabel: draft.scopeLabel,
+      mode: draft.mode,
+    });
+    setDataset(draft.dataset);
+    setModeChoice(draft.mode);
+    setQuestions(draft.questions);
+    setPos(Math.min(draft.pos, Math.max(0, draft.questions.length - 1)));
+    setLocked(false);
+    setSelectedIdx(null);
+    setWrongFeedback(null);
+    setAnswersLog(draft.answersLog);
+    setStage('run');
+  }, []);
+
+  const discardDraft = useCallback(() => {
+    clearQuizDraft();
+    setSavedDraft(null);
+  }, []);
+
   const startQuiz = useCallback(
     (count: number, customPool?: QuizVocabEntry[]) => {
       if (autoAdvanceRef.current) window.clearTimeout(autoAdvanceRef.current);
@@ -183,12 +241,14 @@ export function MultiModelQuizView({
       const qs = generateMultiModelQuiz(targetPool, modeChoice, count, dataset === 'bunpou');
       if (qs.length === 0) return;
 
+      clearQuizDraft();
+      setSavedDraft(null);
       sessionSavedRef.current = false;
-      activeMetaRef.current = {
+      setActiveMeta({
         dataset,
         scopeLabel: customPool ? `${scopeLabel} (Ulang Salah)` : scopeLabel,
         mode: modeChoice,
-      };
+      });
       setQuestions(qs);
       setPos(0);
       setLocked(false);
@@ -200,25 +260,27 @@ export function MultiModelQuizView({
     [pool, modeChoice, dataset, scopeLabel]
   );
 
-  // Save session once when entering result stage
+  // Save session once when entering result stage & clear draft
   useEffect(() => {
-    if (stage !== 'result' || sessionSavedRef.current || answersLog.length === 0) return;
+    if (stage !== 'result') return;
+    clearQuizDraft();
+    if (sessionSavedRef.current || answersLog.length === 0) return;
     sessionSavedRef.current = true;
     const correct = answersLog.filter((a) => a.isCorrect).length;
     const total = answersLog.length;
     const score = Math.round((correct / total) * 100);
     onSaveSession({
       id: `qz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      dataset: activeMetaRef.current.dataset,
-      scopeLabel: activeMetaRef.current.scopeLabel,
-      mode: activeMetaRef.current.mode,
+      dataset: activeMeta.dataset,
+      scopeLabel: activeMeta.scopeLabel,
+      mode: activeMeta.mode,
       correct,
       total,
       score,
       completedAt: new Date().toISOString(),
       answers: answersLog,
     });
-  }, [stage, answersLog, onSaveSession]);
+  }, [stage, activeMeta, answersLog, onSaveSession]);
 
   const advanceAfterWrong = useCallback(() => {
     if (autoAdvanceRef.current) window.clearTimeout(autoAdvanceRef.current);
@@ -228,9 +290,9 @@ export function MultiModelQuizView({
     if (pos + 1 < questions.length) {
       setPos((p) => p + 1);
     } else {
-      setStage('result');
+      enterResultStage();
     }
-  }, [pos, questions.length]);
+  }, [pos, questions.length, enterResultStage]);
 
   const handleAnswer = useCallback(
     (opt: GeneratedQuizOption, idx: number) => {
@@ -263,7 +325,7 @@ export function MultiModelQuizView({
           if (pos + 1 < questions.length) {
             setPos((p) => p + 1);
           } else {
-            setStage('result');
+            enterResultStage();
           }
         }, 420);
       } else {
@@ -283,7 +345,7 @@ export function MultiModelQuizView({
         ]);
       }
     },
-    [locked, questions, pos, onAddMistakes]
+    [locked, questions, pos, onAddMistakes, enterResultStage]
   );
 
   // Keyboard shortcuts during quiz run (1-4, A-D, Space/Enter after wrong)
@@ -320,8 +382,13 @@ export function MultiModelQuizView({
   const finishEarly = () => {
     if (autoAdvanceRef.current) window.clearTimeout(autoAdvanceRef.current);
     setWrongFeedback(null);
-    if (answersLog.length === 0) setStage('setup');
-    else setStage('result');
+    if (answersLog.length === 0) {
+      clearQuizDraft();
+      setSavedDraft(null);
+      setStage('setup');
+    } else {
+      enterResultStage();
+    }
   };
 
   const activeHistorySession = useMemo(
@@ -635,8 +702,8 @@ export function MultiModelQuizView({
                     <span className="font-semibold text-sky-700 dark:text-sky-400">
                       {QUIZ_MODELS[a.model].short}
                     </span>{' '}
-                    <span className="jp font-bold text-slate-900 dark:text-white">{a.k}</span>
-                    {a.r && <span className="jp ml-1.5 text-slate-500">({a.r})</span>}
+                    <Jp className="font-bold text-slate-900 dark:text-white">{a.k}</Jp>
+                    {a.r && <Jp className="ml-1.5 text-slate-500">({a.r})</Jp>}
                     <span className="ml-1.5 text-slate-600 dark:text-slate-300">— {a.m}</span>
                   </div>
                   <button
@@ -651,16 +718,16 @@ export function MultiModelQuizView({
                 <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
                   <span>
                     Jawaban benar:{' '}
-                    <strong className="jp text-emerald-700 dark:text-emerald-400">
+                    <Jp as="strong" className="text-emerald-700 dark:text-emerald-400">
                       {a.correctLabel}
-                    </strong>
+                    </Jp>
                   </span>
                   {!a.isCorrect && (
                     <span>
                       Pilihanmu:{' '}
-                      <strong className="jp text-rose-700 dark:text-rose-400">
+                      <Jp as="strong" className="text-rose-700 dark:text-rose-400">
                         {a.chosenLabel}
-                      </strong>
+                      </Jp>
                     </span>
                   )}
                 </div>
@@ -678,6 +745,46 @@ export function MultiModelQuizView({
 
     return (
       <div className="mx-auto max-w-3xl space-y-5">
+        {savedDraft && (
+          <div
+            role="region"
+            aria-label="Lanjutkan ujian Kuis 5 Model"
+            className="rounded-2xl border border-amber-300 bg-amber-50/90 p-4 shadow-2xs dark:border-amber-600/60 dark:bg-amber-950/50"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex items-center gap-1.5 text-sm font-bold text-amber-950 dark:text-amber-100">
+                  <RotateCcw className="h-4 w-4 text-amber-700 dark:text-amber-300" />
+                  <span>Lanjutkan ujian</span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                  Draf kuis <strong>{getChoiceLabel(savedDraft.mode)}</strong> ({savedDraft.scopeLabel})
+                  tersimpan di soal {savedDraft.pos + 1}/{savedDraft.questions.length} (
+                  {savedDraft.answersLog.length} terjawab).
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => resumeDraft(savedDraft)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Lanjutkan Ujian</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={discardDraft}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Hapus Draf</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -687,7 +794,7 @@ export function MultiModelQuizView({
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                 Setiap kosakata menghasilkan hingga <strong>5 variasi soal otomatis</strong> (termasuk
-                melengkapi kalimat <span className="jp">📖→漢</span>). Tersedia{' '}
+                melengkapi kalimat <Jp>📖→漢</Jp>). Tersedia{' '}
                 <strong className="text-sky-700 tabular dark:text-sky-400">
                   {totalBank.toLocaleString('id-ID')} variasi soal
                 </strong>{' '}
@@ -786,9 +893,9 @@ export function MultiModelQuizView({
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <span className="jp shrink-0 rounded-md bg-slate-900/5 px-2 py-0.5 text-xs font-bold dark:bg-white/10">
+                  <Jp className="shrink-0 rounded-md bg-slate-900/5 px-2 py-0.5 text-xs font-bold dark:bg-white/10">
                     {m.short}
-                  </span>
+                  </Jp>
                   <span>{m.label}</span>
                 </button>
               );
@@ -874,9 +981,9 @@ export function MultiModelQuizView({
             Soal {pos + 1} dari {questions.length}
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="jp text-xs font-bold text-sky-700 dark:text-sky-400">
+            <Jp className="text-xs font-bold text-sky-700 dark:text-sky-400">
               {meta.short} · {meta.label}
-            </span>
+            </Jp>
             {supportsFuriganaToggle && (
               <button
                 type="button"
@@ -923,7 +1030,7 @@ export function MultiModelQuizView({
 
           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{meta.prompt}</p>
 
-          <div
+          <Jp as="div"
             className={`mt-3 break-words font-extrabold text-slate-900 dark:text-white ${
               q.type === 'r2k'
                 ? 'jp text-3xl text-sky-700 sm:text-5xl dark:text-sky-300'
@@ -944,7 +1051,7 @@ export function MultiModelQuizView({
             ) : (
               q.promptMain
             )}
-          </div>
+          </Jp>
 
           {q.promptSub && (
             <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">{q.promptSub}</p>
@@ -981,7 +1088,7 @@ export function MultiModelQuizView({
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 font-mono text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   {String.fromCharCode(65 + idx)}
                 </span>
-                <span className="jp min-w-0 flex-1 text-base leading-snug">
+                <Jp className="min-w-0 flex-1 text-base leading-snug">
                   {showOptFurigana ? (
                     <ruby>
                       {opt.label}
@@ -992,7 +1099,7 @@ export function MultiModelQuizView({
                   ) : (
                     opt.label
                   )}
-                </span>
+                </Jp>
               </button>
             );
           })}
@@ -1017,11 +1124,11 @@ export function MultiModelQuizView({
             </div>
             <div className="rounded-xl bg-white/90 p-3 text-xs dark:bg-slate-900/90">
               <div className="flex flex-wrap items-baseline gap-2">
-                <span className="jp text-lg font-extrabold text-slate-900 dark:text-white">
+                <Jp className="text-lg font-extrabold text-slate-900 dark:text-white">
                   {q.item.k}
-                </span>
+                </Jp>
                 {q.item.r && (
-                  <span className="jp font-semibold text-sky-700 dark:text-sky-400">{q.item.r}</span>
+                  <Jp className="font-semibold text-sky-700 dark:text-sky-400">{q.item.r}</Jp>
                 )}
                 <span className="font-bold text-emerald-700 dark:text-emerald-400">
                   = {q.item.m}
@@ -1032,7 +1139,7 @@ export function MultiModelQuizView({
                   {q.item.exRuby ? (
                     <RubyText html={q.item.exRuby} showFurigana={state.furigana.examples} />
                   ) : (
-                    <span className="jp">{q.item.ex}</span>
+                    <Jp>{q.item.ex}</Jp>
                   )}{' '}
                   <span className="text-slate-500">({q.item.exi})</span>
                 </p>
@@ -1041,7 +1148,7 @@ export function MultiModelQuizView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => onMarkHard(q.item.id, activeMetaRef.current.dataset)}
+                onClick={() => onMarkHard(q.item.id, activeMeta.dataset)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
@@ -1075,7 +1182,7 @@ export function MultiModelQuizView({
     <div className="mx-auto max-w-3xl space-y-5">
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center dark:border-slate-800 dark:bg-slate-900">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          Hasil Kuis · {getChoiceLabel(activeMetaRef.current.mode)}
+          Hasil Kuis · {getChoiceLabel(activeMeta.mode)}
         </div>
         <div className="mt-2 text-4xl font-extrabold text-sky-600 tabular dark:text-sky-400">
           {scorePct}%
@@ -1128,14 +1235,14 @@ export function MultiModelQuizView({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-100 bg-rose-50/40 p-3 text-xs dark:border-rose-900/50 dark:bg-rose-950/20"
               >
                 <div>
-                  <span className="jp text-base font-bold text-slate-900 dark:text-white">{w.k}</span>
-                  {w.r && <span className="jp ml-1.5 text-sky-700 dark:text-sky-400">{w.r}</span>}
+                  <Jp className="text-base font-bold text-slate-900 dark:text-white">{w.k}</Jp>
+                  {w.r && <Jp className="ml-1.5 text-sky-700 dark:text-sky-400">{w.r}</Jp>}
                   <span className="ml-1.5 font-medium text-slate-700 dark:text-slate-300">
                     — {w.m}
                   </span>
                   <div className="mt-1 text-[11px] text-slate-500">
-                    Benar: <strong className="jp text-emerald-700 dark:text-emerald-400">{w.correctLabel}</strong> ·
-                    Pilihanmu: <strong className="jp text-rose-700 dark:text-rose-400">{w.chosenLabel}</strong>
+                    Benar: <Jp as="strong" className="text-emerald-700 dark:text-emerald-400">{w.correctLabel}</Jp> ·
+                    Pilihanmu: <Jp as="strong" className="text-rose-700 dark:text-rose-400">{w.chosenLabel}</Jp>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1149,7 +1256,7 @@ export function MultiModelQuizView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onMarkHard(w.itemId, activeMetaRef.current.dataset)}
+                    onClick={() => onMarkHard(w.itemId, activeMeta.dataset)}
                     className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
                   >
                     ⚠ Tandai Sulit
@@ -1170,7 +1277,7 @@ export function MultiModelQuizView({
           </h3>
           <div className="flex flex-wrap gap-1.5">
             {rightList.map((r) => (
-              <button
+              <button lang="ja"
                 key={`${r.no}_${r.itemId}`}
                 type="button"
                 onClick={() => speakJapanese(r.r || r.k)}

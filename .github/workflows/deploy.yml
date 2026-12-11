@@ -30,24 +30,24 @@ jobs:
       - name: Setup Bun (single lockfile bun.lock)
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: '1.4.5'
 
       - name: Setup Node.js & Java (for Firestore Emulator & ESLint)
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '24'
 
       - name: Install dependencies from bun.lock
         run: bun install --frozen-lockfile
 
-      - name: TypeScript typecheck (lint)
+      - name: TypeScript, ESLint & Firestore Rules lint
         run: bun run lint
-
-      - name: Firestore Security Rules lint
-        run: bun run lint:rules
 
       - name: Unit & Data Integrity tests
         run: bun run test
+
+      - name: UI Component tests (Vitest)
+        run: bun run test:ui
 
       - name: Firestore Emulator Sync & Rules tests
         run: |

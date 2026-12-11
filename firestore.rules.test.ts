@@ -33,9 +33,11 @@ describe('Firestore Security Rules — Dirty Dozen Structural Audit', () => {
     assert.match(rulesText, /incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(/);
   });
 
-  it('6. Enforces path ID hardening (<=128 chars, alphanumeric/underscore/hyphen)', () => {
+  it('6. Enforces path and payload ID hardening (isValidId on userId, progressId, uid, and ownerId)', () => {
     assert.match(rulesText, /id\.size\(\)\s*<=\s*128/);
     assert.match(rulesText, /id\.matches\('\^\[a-zA-Z0-9_\\\\-\]\+\$'\)/);
+    assert.match(rulesText, /isValidId\(data\.uid\)/);
+    assert.match(rulesText, /isValidId\(data\.ownerId\)/);
   });
 
   it('7. Enforces server timestamps (request.time) and immutable ownership/createdAt', () => {
@@ -45,16 +47,17 @@ describe('Firestore Security Rules — Dirty Dozen Structural Audit', () => {
     assert.match(rulesText, /incoming\(\)\.ownerId == existing\(\)\.ownerId/);
   });
 
-  it('8. Enforces total array guarding and volumetric bounds on all arrays and maps', () => {
-    assert.match(
-      rulesText,
-      /val is list && val\.size\(\) <= maxItems && \(val\.size\(\) == 0 \|\| val\[0\] is string\)/
-    );
-    assert.match(
-      rulesText,
-      /val is list && val\.size\(\) <= maxItems && \(val\.size\(\) == 0 \|\| val\[0\] is map\)/
-    );
-    assert.match(rulesText, /p\.displayName is string && p\.displayName\.size\(\) >= 1 && p\.displayName\.size\(\) <= 60/);
+  it('8. Enforces all-element string-list validation, map-list guards, and nested text/value bounds', () => {
+    assert.match(rulesText, /val\.join\('\|'\)\.size\(\) <= maxItems \* 129/);
+    assert.match(rulesText, /!val\.hasAny\(\[''\]\)/);
+    assert.match(rulesText, /val\[0\] is map && val\[val\.size\(\) - 1\] is map/);
+    assert.match(rulesText, /isStringBounded\(p\.displayName, 1, 60\)/);
+    assert.match(rulesText, /isStringBounded\(p\.avatarColor, 7, 7\)/);
+    assert.match(rulesText, /function isValidExamGoal\(g\)/);
+    assert.match(rulesText, /isStringBounded\(g\.examDate, 0, 20\)/);
+    assert.match(rulesText, /function isValidReminder\(r\)/);
+    assert.match(rulesText, /isStringBounded\(r\.time, 4, 10\)/);
+    assert.match(rulesText, /function isValidLastDiagnostic\(d\)/);
     assert.match(rulesText, /data\.srs is map && data\.srs\.size\(\) <= 3000/);
     assert.match(rulesText, /data\.cardNotes is map && data\.cardNotes\.size\(\) <= 1500/);
     assert.match(rulesText, /isMapListBounded\(data\.mistakeBank, 150\)/);

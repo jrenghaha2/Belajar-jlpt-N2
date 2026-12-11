@@ -1,6 +1,6 @@
 import React from 'react';
-import sakuraDayBg from '../assets/images/japan_sakura_day_bg_1796211019481.jpg';
-import sakuraNightBg from '../assets/images/japan_sakura_night_bg_1796211020149.jpg';
+import sakuraDayBg from '../assets/images/japan_sakura_day_bg.webp';
+import sakuraNightBg from '../assets/images/japan_sakura_night_bg.webp';
 
 interface PetalSpec {
   id: number;

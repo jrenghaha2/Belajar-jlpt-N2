@@ -1,34 +1,10 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import {initPwaUpdateRegistration} from './utils/pwaUpdate';
 
-if (typeof window !== 'undefined') {
-  const swContainer = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
-  const hadController = Boolean(swContainer?.controller);
-  let reloadedForSwUpdate = false;
-
-  swContainer?.addEventListener('controllerchange', () => {
-    if (!hadController || reloadedForSwUpdate) return;
-    reloadedForSwUpdate = true;
-    window.location.reload();
-  });
-
-  registerSW({
-    immediate: true,
-    onRegisteredSW(_swUrl, registration) {
-      if (!registration) return;
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          void registration.update().catch(() => {
-            // Ignore offline SW update check errors
-          });
-        }
-      });
-    },
-  });
-}
+initPwaUpdateRegistration();
 
 class AppErrorBoundary extends React.Component<
   {children: React.ReactNode},

@@ -175,16 +175,7 @@ export function detectLegacyCloudDocIssue(
 function checkStringListRule(val: unknown, maxItems: number): boolean {
   if (!Array.isArray(val) || val.length > maxItems) return false;
   if (val.length === 0) return true;
-  const first = val[0];
-  const last = val[val.length - 1];
-  return (
-    typeof first === 'string' &&
-    first.length >= 1 &&
-    first.length <= 128 &&
-    typeof last === 'string' &&
-    last.length >= 1 &&
-    last.length <= 128
-  );
+  return val.every((el) => typeof el === 'string' && el.length >= 1 && el.length <= 128);
 }
 
 function checkMapListRule(val: unknown, maxItems: number): boolean {
@@ -510,6 +501,44 @@ export interface ProgressPayloadInspection {
   byteSize: number;
   truncatedFields: string[];
   nearLimit: boolean;
+  exceedsLimit: boolean;
+}
+
+const TRUNCATED_FIELD_LABELS: Record<string, string> = {
+  srs: 'kartu SRS (maks. 3.000)',
+  customDecks: 'deck kustom (maks. 50)',
+  cardNotes: 'catatan kartu (maks. 1.500)',
+  quizSessions: 'riwayat kuis (maks. 50)',
+  mockHistory: 'riwayat ujian (maks. 50)',
+  accuracyHistory: 'riwayat akurasi (maks. 300)',
+  mistakeBank: 'bank salah (maks. 150)',
+  activity: 'aktivitas harian (maks. 1.000)',
+  masteredKanji: 'kanji dikuasai (maks. 2.000)',
+  hardKanji: 'kanji sulit (maks. 2.000)',
+  masteredKotoba: 'kotoba dikuasai (maks. 2.000)',
+  hardKotoba: 'kotoba sulit (maks. 2.000)',
+  learnedBunpou: 'bunpou dipelajari (maks. 500)',
+  completedDokkai: 'dokkai selesai (maks. 200)',
+  completedListening: 'listening selesai (maks. 200)',
+};
+
+export function buildCloudTruncationWarning(res: {
+  byteSize: number;
+  truncatedFields: string[];
+  nearLimit: boolean;
+}): string | null {
+  if (!res.nearLimit && res.truncatedFields.length === 0) return null;
+  const kb = Math.round(res.byteSize / 1024);
+  const maxKb = Math.round(CLOUD_PAYLOAD_MAX_BYTES / 1024);
+  const parts: string[] = [];
+  if (res.nearLimit) {
+    parts.push(`ukuran data cloud mendekati batas ${maxKb} KB (${kb} KB)`);
+  }
+  if (res.truncatedFields.length > 0) {
+    const labeled = res.truncatedFields.map((f) => TRUNCATED_FIELD_LABELS[f] || f);
+    parts.push(`sebagian data dipotong agar sesuai batas cloud: ${labeled.join(', ')}`);
+  }
+  return `Peringatan Sync Cloud: ${parts.join(' · ')}. Segera ekspor Backup JSON lokal agar data lengkap tetap aman.`;
 }
 
 function measurePayloadBytes(payload: unknown): number {
@@ -517,7 +546,7 @@ function measurePayloadBytes(payload: unknown): number {
 }
 
 /**
- * Inspects the outgoing Firestore progress snapshot for byte-size headroom (1 MiB limit)
+ * Inspects the outgoing Firestore progress snapshot for byte-size headroom (CLOUD_PAYLOAD_MAX_BYTES)
  * and whether any local collections exceeded volumetric caps.
  * If the serialized payload exceeds CLOUD_PAYLOAD_SAFE_MAX_BYTES, safely trims oldest
  * verbose quizSessions logs so the Firestore write does not fail with a 1 MiB error.
@@ -558,6 +587,7 @@ export function inspectProgressPayload(state: AppState): ProgressPayloadInspecti
     byteSize,
     truncatedFields,
     nearLimit: byteSize >= CLOUD_PAYLOAD_WARN_BYTES,
+    exceedsLimit: byteSize > CLOUD_PAYLOAD_MAX_BYTES,
   };
 }
 
@@ -648,11 +678,24 @@ export function formatSyncError(rawError: string | null): FormattedSyncError | n
     };
   }
 
-  if (lower.includes('exceeds maximum size') || lower.includes('invalid-argument')) {
+  if (
+    lower.includes('payload-exceeds-limit') ||
+    lower.includes('exceeds maximum size') ||
+    lower.includes('invalid-argument')
+  ) {
+    const isPayloadLimit = lower.includes('payload-exceeds-limit');
     return {
-      summary: 'Format atau ukuran data lokal ditolak oleh Cloud Firestore.',
-      hint: 'Progres lokal tetap aman. Ekspor Backup JSON sebagai cadangan lalu tekan Sync Sekarang.',
-      diagnostic: diagParts.length > 0 ? `invalid-argument · ${diagParts.join(' ')}` : 'invalid-argument',
+      summary: isPayloadLimit
+        ? 'Ukuran data progres melampaui batas maksimum Cloud Firestore (1 MB).'
+        : 'Format atau ukuran data lokal ditolak oleh Cloud Firestore.',
+      hint: isPayloadLimit
+        ? 'Sinkronisasi dibatalkan sebelum dikirim agar tidak gagal. Progres lokal tetap aman — silakan ekspor Backup JSON lalu kurangi isi deck kustom atau catatan kartu.'
+        : 'Progres lokal tetap aman. Ekspor Backup JSON sebagai cadangan lalu tekan Sync Sekarang.',
+      diagnostic: isPayloadLimit
+        ? 'payload-exceeds-limit'
+        : diagParts.length > 0
+          ? `invalid-argument · ${diagParts.join(' ')}`
+          : 'invalid-argument',
     };
   }
 
@@ -691,7 +734,7 @@ export async function ensureUserProfileDoc(user: User, profile: UserProfile): Pr
   let exists = false;
   try {
     let snap = await getDoc(ref);
-    if (!snap.exists() && snap.metadata.fromCache) {
+    if (snap.metadata.fromCache && !snap.exists()) {
       try {
         snap = await getDocFromServer(ref);
       } catch {
@@ -799,7 +842,7 @@ export async function pullCloudProgress(
   const ref = doc(db, 'users', uid, 'progress', 'main');
   try {
     let snap = await getDoc(ref);
-    if (!snap.exists() && snap.metadata.fromCache) {
+    if (snap.metadata.fromCache && !snap.exists()) {
       snap = await getDocFromServer(ref);
     }
     if (!snap.exists()) {
@@ -820,13 +863,21 @@ export async function pushCloudProgress(
   state: AppState,
   docExistsHint?: boolean
 ): Promise<PushCloudProgressResult> {
+  const inspection = inspectProgressPayload(state);
+  if (inspection.exceedsLimit) {
+    const kb = Math.round(inspection.byteSize / 1024);
+    const maxKb = Math.round(CLOUD_PAYLOAD_MAX_BYTES / 1024);
+    throw new Error(
+      `Ukuran data progres (${kb} KB) melebihi batas maksimum Cloud Firestore (${maxKb} KB) setelah memangkas riwayat kuis. Data lokal tetap aman — ekspor Backup JSON terlebih dahulu. [payload-exceeds-limit]`
+    );
+  }
+
   const [
     {db, auth},
     {deleteDoc, doc, getDoc, getDocFromServer, serverTimestamp, setDoc, updateDoc},
   ] = await Promise.all([getFirebaseServices(), import('firebase/firestore')]);
   const path = `users/${uid}/progress/main`;
   const ref = doc(db, 'users', uid, 'progress', 'main');
-  const inspection = inspectProgressPayload(state);
   const mutableFields = inspection.payload;
   const mutableRecord = mutableFields as unknown as Record<string, unknown>;
   const cachedOmit = compatOmittedKeysByUid.get(uid) ?? [];
@@ -835,7 +886,7 @@ export async function pushCloudProgress(
   if (exists === undefined) {
     try {
       let snap = await getDoc(ref);
-      if (!snap.exists() && snap.metadata.fromCache) {
+      if (snap.metadata.fromCache && !snap.exists()) {
         try {
           snap = await getDocFromServer(ref);
         } catch {
@@ -997,6 +1048,13 @@ export async function pushCloudProgress(
             // Re-merge cloud data before replacing incompatible legacy doc so zero progress is lost
             const reMerged = mergeAppStates(state, validateAndNormalizeState(serverData));
             const migratedInspection = inspectProgressPayload(reMerged);
+            if (migratedInspection.exceedsLimit) {
+              const kb = Math.round(migratedInspection.byteSize / 1024);
+              const maxKb = Math.round(CLOUD_PAYLOAD_MAX_BYTES / 1024);
+              throw new Error(
+                `Ukuran data hasil gabungan (${kb} KB) melebihi batas maksimum Cloud Firestore (${maxKb} KB). Ekspor Backup JSON terlebih dahulu. [payload-exceeds-limit]`
+              );
+            }
             await deleteDoc(ref);
             await trySetDocWithCompat(migratedInspection.payload);
             return resultMeta(migratedInspection);

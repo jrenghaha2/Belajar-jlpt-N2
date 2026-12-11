@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {describe, it} from 'node:test';
 import {
+  buildCloudTruncationWarning,
   buildMutableProgressPayload,
+  CLOUD_PAYLOAD_MAX_BYTES,
   CLOUD_PAYLOAD_SAFE_MAX_BYTES,
   describeFieldShape,
   detectLegacyCloudDocIssue,
@@ -11,6 +13,7 @@ import {
   formatSyncError,
   inspectProgressPayload,
   omitPayloadKeys,
+  pushCloudProgress,
 } from './cloudSync';
 import {createDefaultState, mergeAppStates} from './storage';
 import {patchSyncMeta} from './syncMerge';
@@ -160,6 +163,79 @@ describe('cloudSync — Payload Sanitization & Firestore Rules Alignment', () =>
     assert.equal(inspection.byteSize <= CLOUD_PAYLOAD_SAFE_MAX_BYTES, true);
     assert.equal(inspection.truncatedFields.includes('quizSessions'), true);
     assert.equal(inspection.payload.quizSessions.length >= 5, true);
+    assert.equal(inspection.exceedsLimit, false);
+  });
+
+  it('aborts pushCloudProgress before Firestore when payload still exceeds CLOUD_PAYLOAD_MAX_BYTES after trimming quizSessions', async () => {
+    const state = createDefaultState('2026-12-06');
+    // Fill customDecks with >1 MiB of card content so trimming quizSessions cannot bring it under 1 MiB
+    const hugeNote = 'あ'.repeat(1200);
+    state.customDecks = Array.from({length: 50}, (_, dIdx) => ({
+      id: `deck_${dIdx}`,
+      name: `Deck ${dIdx}`,
+      description: hugeNote,
+      createdAt: '2026-12-06T00:00:00.000Z',
+      cards: Array.from({length: 10}, (__, cIdx) => ({
+        id: `c_${dIdx}_${cIdx}`,
+        front: '漢字',
+        reading: 'かんじ',
+        meaning: hugeNote,
+        createdAt: '2026-12-06T00:00:00.000Z',
+      })),
+    }));
+
+    const inspection = inspectProgressPayload(state);
+    assert.equal(inspection.byteSize > CLOUD_PAYLOAD_MAX_BYTES, true);
+    assert.equal(inspection.exceedsLimit, true);
+
+    await assert.rejects(
+      () => pushCloudProgress('uid_oversize', state),
+      (err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        assert.match(msg, /payload-exceeds-limit/);
+        assert.match(msg, /Backup JSON/i);
+        const formatted = formatSyncError(msg);
+        assert.ok(formatted);
+        assert.equal(formatted.diagnostic, 'payload-exceeds-limit');
+        assert.match(formatted.hint, /Backup JSON/i);
+        return true;
+      }
+    );
+  });
+
+  it('always flags and produces explicit user warnings when srs (>3000) or customDecks (>50) are truncated', () => {
+    const state = createDefaultState('2026-12-06');
+    for (let i = 0; i < 3005; i++) {
+      state.srs[`k_${i}`] = {
+        id: `k_${i}`,
+        deck: 'kanji',
+        reps: 1,
+        interval: 1,
+        ease: 2.5,
+        lapses: 0,
+        due: '2026-12-07',
+        lastReviewed: '2026-12-06',
+      };
+    }
+    state.customDecks = Array.from({length: 52}, (_, i) => ({
+      id: `d_${i}`,
+      name: `Deck ${i}`,
+      description: '',
+      createdAt: '2026-12-06T00:00:00.000Z',
+      cards: [],
+    }));
+
+    const inspection = inspectProgressPayload(state);
+    assert.equal(Object.keys(inspection.payload.srs).length, 3000);
+    assert.equal(inspection.payload.customDecks.length, 50);
+    assert.ok(inspection.truncatedFields.includes('srs'));
+    assert.ok(inspection.truncatedFields.includes('customDecks'));
+
+    const warning = buildCloudTruncationWarning(inspection);
+    assert.ok(warning);
+    assert.match(warning, /kartu SRS/i);
+    assert.match(warning, /deck kustom/i);
+    assert.match(warning, /Backup JSON/i);
   });
 
   it('preserves offline-marked mastered items when merging with existing cloud data on re-login', () => {

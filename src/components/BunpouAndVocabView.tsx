@@ -1,4 +1,4 @@
-import {useCallback, useMemo, useState} from 'react';
+import {Fragment, useCallback, useMemo, useState} from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -18,11 +18,14 @@ import {
   X,
 } from 'lucide-react';
 import type {AppState, Difficulty, JlptLevel, VocabTopic} from '../types';
-import {BUNPOU_LIST, KANJI_VOCAB, KONTRAS_GROUPS, KOTOBA_LIST} from '../data';
+import {BUNPOU_LIST} from '../data/bunpou';
+import {KONTRAS_GROUPS} from '../data/kontras';
+import {KANJI_VOCAB, KOTOBA_LIST} from '../data/vocab';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
 import {speakJapanese} from '../utils/tts';
 import {classifyVocabTopic, VOCAB_TOPICS} from '../utils/vocabTopics';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 type ListStatusKey = 'unmarked' | 'mastered' | 'hard';
 
@@ -421,13 +424,13 @@ export function VocabListView({
                   onClick={() => toggleExpand(item.id)}
                   className="flex min-w-0 flex-1 items-center gap-3 text-left"
                 >
-                  <span className="jp min-w-[3.5rem] shrink-0 text-center text-2xl font-bold text-slate-900 dark:text-white">
+                  <Jp className="min-w-[3.5rem] shrink-0 text-center text-2xl font-bold text-slate-900 dark:text-white">
                     {item.k}
-                  </span>
+                  </Jp>
                   <div className="min-w-0 flex-1">
-                    <div className="jp truncate text-sm font-bold text-sky-700 dark:text-sky-400">
+                    <Jp as="div" className="truncate text-sm font-bold text-sky-700 dark:text-sky-400">
                       {item.r}
-                    </div>
+                    </Jp>
                     <div className="line-clamp-2 text-xs font-medium text-slate-700 dark:text-slate-200">
                       {item.m}
                     </div>
@@ -493,7 +496,18 @@ export function VocabListView({
                   {'collocations' in item && item.collocations && item.collocations.length > 0 && (
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       <strong className="text-slate-700 dark:text-slate-300">Kolokasi: </strong>
-                      {item.collocations.map(([c, m]) => `${c} (${m})`).join(' · ')}
+                      {item.collocations.map(([c, m], cIdx) => {
+                        const ruby =
+                          'collocationsRuby' in item && item.collocationsRuby?.[cIdx]
+                            ? item.collocationsRuby[cIdx]
+                            : c;
+                        return (
+                          <Fragment key={`${c}_${cIdx}`}>
+                            {cIdx > 0 && ' · '}
+                            <RubyText html={ruby} showFurigana={state.furigana.examples} /> ({m})
+                          </Fragment>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1216,7 +1230,7 @@ export function KontrasView({
     <div className="space-y-4">
       <div className="flex flex-wrap gap-1.5">
         {KONTRAS_GROUPS.map((g) => (
-          <button
+          <button lang="ja"
             key={g.id}
             type="button"
             onClick={() => {
@@ -1235,7 +1249,7 @@ export function KontrasView({
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="jp text-base font-bold text-slate-900 dark:text-white">{group.title}</h2>
+        <Jp as="h2" className="text-base font-bold text-slate-900 dark:text-white">{group.title}</Jp>
         <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{group.desc}</p>
 
         <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
@@ -1244,7 +1258,7 @@ export function KontrasView({
               key={pattern}
               className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/50"
             >
-              <div className="jp text-sm font-bold text-sky-700 dark:text-sky-400">{pattern}</div>
+              <Jp as="div" className="text-sm font-bold text-sky-700 dark:text-sky-400">{pattern}</Jp>
               <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{nuance}</p>
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
                 <RubyText html={ex} showFurigana={showFurigana} />
@@ -1275,9 +1289,9 @@ export function KontrasView({
             const revealed = picked !== undefined;
             return (
               <div key={qIdx} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-                <p className="jp text-sm font-semibold text-slate-900 dark:text-white">
-                  {qIdx + 1}. {q.q}
-                </p>
+                <Jp as="p" className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {qIdx + 1}. <RubyText html={q.q} showFurigana={showFurigana} />
+                </Jp>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   {q.shuffled.options.map((opt, optIdx) => {
                     const isCorrect = optIdx === q.shuffled.correctIndex;
@@ -1293,20 +1307,23 @@ export function KontrasView({
                           'border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-500/15 dark:text-rose-200';
                     }
                     return (
-                      <button
+                      <button lang="ja"
                         key={optIdx}
                         type="button"
                         disabled={revealed}
                         onClick={() => selectOption(qIdx, optIdx)}
                         className={`jp rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${cls}`}
                       >
-                        {String.fromCharCode(65 + optIdx)}. {opt}
+                        {String.fromCharCode(65 + optIdx)}.{' '}
+                        <RubyText html={opt} showFurigana={showFurigana} />
                       </button>
                     );
                   })}
                 </div>
                 {revealed && (
-                  <p className="mt-2.5 text-xs text-slate-600 dark:text-slate-400">{q.d}</p>
+                  <p className="mt-2.5 text-xs text-slate-600 dark:text-slate-400">
+                    <RubyText html={q.d} showFurigana={showFurigana} />
+                  </p>
                 )}
               </div>
             );

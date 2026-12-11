@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {CheckCircle2, Download, Eye, Headphones, Loader2, Lock, Play, Square} from 'lucide-react';
-import {LISTENING_QUESTIONS} from '../data';
+import {LISTENING_QUESTIONS} from '../data/listening';
 import type {AppState, ListeningType} from '../types';
 import {shuffleOptions} from '../utils/shuffle';
 import {
@@ -11,6 +11,7 @@ import {
   stopSpeaking,
 } from '../utils/tts';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 const TYPES: {id: 'ALL' | ListeningType; label: string}[] = [
   {id: 'ALL', label: `Semua (${LISTENING_QUESTIONS.length})`},
@@ -223,7 +224,7 @@ export function ListeningView({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap gap-1.5">
           {TYPES.map((t) => (
-            <button
+            <button lang="ja"
               key={t.id}
               type="button"
               onClick={() => {
@@ -311,9 +312,9 @@ export function ListeningView({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Headphones className="h-4 w-4 text-sky-600" />
-            <span className="jp text-xs font-bold text-slate-900 dark:text-white">
+            <Jp className="text-xs font-bold text-slate-900 dark:text-white">
               {item.typeLabel}
-            </span>
+            </Jp>
             <span className="text-xs text-slate-500 tabular dark:text-slate-400">
               · Soal {idx + 1} / {filtered.length}
               {state.completedListening.includes(item.id) ? ' · ✓ Selesai' : ''}
@@ -325,9 +326,9 @@ export function ListeningView({
           </span>
         </div>
 
-        <p className="jp mt-4 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-          {item.situation}
-        </p>
+        <Jp as="p" className="mt-4 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+          <RubyText html={item.situation} showFurigana={state.furigana.quiz} />
+        </Jp>
 
         {/* Audio Player Bar */}
         <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
@@ -398,7 +399,9 @@ export function ListeningView({
 
         {/* Question & Shuffled Options */}
         <div className="mt-5">
-          <h3 className="jp text-base font-bold text-slate-900 dark:text-white">{item.q}</h3>
+          <Jp as="h3" className="text-base font-bold text-slate-900 dark:text-white">
+            <RubyText html={item.q} showFurigana={state.furigana.quiz} />
+          </Jp>
           <div className="mt-3 space-y-2">
             {shuffled.options.map((opt, optIdx) => {
               const isCorrect = optIdx === shuffled.correctIndex;
@@ -414,7 +417,7 @@ export function ListeningView({
                     'border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-500/15 dark:text-rose-200';
               }
               return (
-                <button
+                <button lang="ja"
                   key={optIdx}
                   type="button"
                   disabled={picked !== null}
@@ -422,7 +425,7 @@ export function ListeningView({
                   className={`jp flex w-full items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-left text-sm font-medium transition ${cls}`}
                 >
                   <span className="font-mono font-bold">{String.fromCharCode(65 + optIdx)}.</span>
-                  <span>{opt}</span>
+                  <RubyText html={opt} showFurigana={state.furigana.quiz} />
                 </button>
               );
             })}
@@ -443,9 +446,9 @@ export function ListeningView({
                     activeLine === i ? 'bg-sky-100/70 dark:bg-sky-500/20' : ''
                   }`}
                 >
-                  <span className="jp shrink-0 font-bold text-sky-700 dark:text-sky-400">
+                  <Jp className="shrink-0 font-bold text-sky-700 dark:text-sky-400">
                     {ln.label}:
-                  </span>
+                  </Jp>
                   <RubyText
                     html={ln.ruby}
                     showFurigana={state.furigana.quiz}
@@ -457,7 +460,7 @@ export function ListeningView({
             {picked !== null && (
               <div className="border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-700 dark:border-slate-700 dark:text-slate-300">
                 <strong className="text-slate-900 dark:text-white">Pembahasan: </strong>
-                {item.d}
+                <RubyText html={item.d} showFurigana={state.furigana.quiz} />
               </div>
             )}
           </div>

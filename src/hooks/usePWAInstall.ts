@@ -5,18 +5,20 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{outcome: 'accepted' | 'dismissed'}>;
 }
 
+function detectStandaloneInstalled(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as Navigator & {standalone?: boolean}).standalone === true
+  );
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandaloneInstalled());
 
   useEffect(() => {
-    const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as Navigator & {standalone?: boolean}).standalone === true;
-    if (standalone) {
-      setIsInstalled(true);
-      return;
-    }
+    if (isInstalled) return;
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -33,7 +35,7 @@ export function usePWAInstall() {
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onInstalled);
     };
-  }, []);
+  }, [isInstalled]);
 
   const installApp = async (): Promise<boolean> => {
     if (!deferredPrompt) return false;

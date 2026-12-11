@@ -1,4 +1,7 @@
 import type {JlptLevel, OnomatopoeiaCategory, OnomatopoeiaItem} from '../types';
+import collocationsRubyJson from './collocationsRubyData.json';
+
+const COLLOCATIONS_RUBY_MAP = collocationsRubyJson as Record<string, string[]>;
 
 type RawOno = [
   word: string,
@@ -1030,17 +1033,21 @@ const RAW_ONOMATOPOEIA: RawOno[] = [
 ];
 
 export const ONOMATOPOEIA_LIST: OnomatopoeiaItem[] = RAW_ONOMATOPOEIA.map(
-  ([word, katakana, category, lv, meaning, nuance, collocations, ex, exRuby, exi], idx) => ({
-    id: `ono${idx + 1}`,
-    word,
-    katakana,
-    category,
-    lv,
-    meaning,
-    nuance,
-    collocations,
-    ex,
-    exRuby,
-    exi,
-  })
+  ([word, katakana, category, lv, meaning, nuance, collocations, ex, exRuby, exi], idx) => {
+    const id = `ono${idx + 1}`;
+    return {
+      id,
+      word,
+      katakana,
+      category,
+      lv,
+      meaning,
+      nuance,
+      collocations,
+      collocationsRuby: COLLOCATIONS_RUBY_MAP[id],
+      ex,
+      exRuby,
+      exi,
+    };
+  }
 );

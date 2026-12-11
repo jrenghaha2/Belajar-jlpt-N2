@@ -395,18 +395,14 @@ test('Plain-text fields across all datasets contain zero raw <ruby> or HTML tags
       assertValidRubyMarkup(`KONTRAS_GROUPS[${g.id}].ex`, ex);
     }
     for (const q of g.quiz) {
-      assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].quiz.q`, q.q);
-      for (const opt of q.opts) assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].quiz.opt`, opt);
-      assertNoHtmlTags(`KONTRAS_GROUPS[${g.id}].quiz.d`, q.d);
+      assertValidRubyMarkup(`KONTRAS_GROUPS[${g.id}].quiz.q`, q.q);
+      for (const opt of q.opts) assertValidRubyMarkup(`KONTRAS_GROUPS[${g.id}].quiz.opt`, opt);
+      assertValidRubyMarkup(`KONTRAS_GROUPS[${g.id}].quiz.d`, q.d);
     }
   }
 
   for (const q of PRACTICE_QUESTIONS) {
-    if (/読み方|bacaan/i.test(q.q) || q.type === 'Reading') {
-      assertNoHtmlTags(`PRACTICE_QUESTIONS[${q.id}].q (reading test must not leak furigana)`, q.q);
-    } else {
-      assertValidRubyMarkup(`PRACTICE_QUESTIONS[${q.id}].q`, q.q);
-    }
+    assertValidRubyMarkup(`PRACTICE_QUESTIONS[${q.id}].q`, q.q);
     for (const opt of q.opts || []) {
       assertValidRubyMarkup(`PRACTICE_QUESTIONS[${q.id}].opt`, opt);
     }
@@ -414,9 +410,9 @@ test('Plain-text fields across all datasets contain zero raw <ruby> or HTML tags
   }
 
   for (const q of DIAGNOSTIC_BANK) {
-    assertNoHtmlTags(`DIAGNOSTIC_BANK[${q.id}].q`, q.q);
-    for (const opt of q.opts) assertNoHtmlTags(`DIAGNOSTIC_BANK[${q.id}].opt`, opt);
-    assertNoHtmlTags(`DIAGNOSTIC_BANK[${q.id}].d`, q.d);
+    assertValidRubyMarkup(`DIAGNOSTIC_BANK[${q.id}].q`, q.q);
+    for (const opt of q.opts) assertValidRubyMarkup(`DIAGNOSTIC_BANK[${q.id}].opt`, opt);
+    assertValidRubyMarkup(`DIAGNOSTIC_BANK[${q.id}].d`, q.d);
   }
 
   for (const p of DOKKAI_PASSAGES) {
@@ -428,14 +424,15 @@ test('Plain-text fields across all datasets contain zero raw <ruby> or HTML tags
     for (const q of p.qs) {
       assertValidRubyMarkup(`DOKKAI_PASSAGES[${p.id}].q`, q.q);
       for (const opt of q.opts) assertValidRubyMarkup(`DOKKAI_PASSAGES[${p.id}].opt`, opt);
-      assertNoHtmlTags(`DOKKAI_PASSAGES[${p.id}].d`, q.d);
+      assertValidRubyMarkup(`DOKKAI_PASSAGES[${p.id}].d`, q.d);
     }
   }
 
   for (const l of LISTENING_QUESTIONS) {
-    assertNoHtmlTags(`LISTENING_QUESTIONS[${l.id}].q`, l.q);
-    assertNoHtmlTags(`LISTENING_QUESTIONS[${l.id}].situation`, l.situation);
-    for (const opt of l.opts) assertNoHtmlTags(`LISTENING_QUESTIONS[${l.id}].opt`, opt);
+    assertValidRubyMarkup(`LISTENING_QUESTIONS[${l.id}].q`, l.q);
+    assertValidRubyMarkup(`LISTENING_QUESTIONS[${l.id}].situation`, l.situation);
+    for (const opt of l.opts) assertValidRubyMarkup(`LISTENING_QUESTIONS[${l.id}].opt`, opt);
+    assertValidRubyMarkup(`LISTENING_QUESTIONS[${l.id}].d`, l.d);
     for (const ln of l.lines) {
       assertNoHtmlTags(`LISTENING_QUESTIONS[${l.id}].line.text`, ln.text);
       assertValidRubyMarkup(`LISTENING_QUESTIONS[${l.id}].line.ruby`, ln.ruby);
@@ -509,34 +506,69 @@ test('KANJI_CHARS compounds contain their parent kanji and 客観的 reading is 
   assert.equal(kyakkanteki.r, 'きゃっかんてき');
 });
 
-test('DOKKAI_PASSAGES and LISTENING_QUESTIONS avoid option-length bias (10% <= unique-longest-is-answer <= 35%)', () => {
-  const measureUniqueLongestShare = (items: {opts: string[]; a: number}[]) => {
+test('DOKKAI_PASSAGES and LISTENING_QUESTIONS avoid option-length and extreme-word bias', () => {
+  const EXTREME_RE =
+    /(二度と|必ず|絶対|すべて|全て|決して|一切|まったく|全く|常に|だけ|のみ|必要がある|べきだ|とは言えない|できない)/;
+
+  const measureBias = (items: {opts: string[]; a: number}[]) => {
     let uniqueLongestIsAns = 0;
+    let uniqueShortestIsAns = 0;
+    let ansExtreme = 0;
+    let distExtreme = 0;
+    let distTotal = 0;
     for (const q of items) {
-      const lens = q.opts.map((o) => stripRubyHtml(o).trim().length);
+      const plains = q.opts.map((o) => stripRubyHtml(o).trim());
+      const lens = plains.map((s) => s.length);
       const maxLen = Math.max(...lens);
+      const minLen = Math.min(...lens);
       const longestIndices = lens
         .map((len, idx) => (len === maxLen ? idx : -1))
+        .filter((idx) => idx !== -1);
+      const shortestIndices = lens
+        .map((len, idx) => (len === minLen ? idx : -1))
         .filter((idx) => idx !== -1);
       if (longestIndices.length === 1 && longestIndices[0] === q.a) {
         uniqueLongestIsAns += 1;
       }
+      if (shortestIndices.length === 1 && shortestIndices[0] === q.a) {
+        uniqueShortestIsAns += 1;
+      }
+      if (EXTREME_RE.test(plains[q.a])) {
+        ansExtreme += 1;
+      }
+      for (let i = 0; i < plains.length; i++) {
+        if (i === q.a) continue;
+        distTotal += 1;
+        if (EXTREME_RE.test(plains[i])) distExtreme += 1;
+      }
     }
-    return uniqueLongestIsAns / items.length;
+    return {
+      uniqueLongestShare: uniqueLongestIsAns / items.length,
+      uniqueShortestShare: uniqueShortestIsAns / items.length,
+      ansExtremeShare: ansExtreme / items.length,
+      distExtremeShare: distExtreme / distTotal,
+      extremeGap: Math.abs(ansExtreme / items.length - distExtreme / distTotal),
+    };
   };
 
-  const dokkaiQs = DOKKAI_PASSAGES.flatMap((p) => p.qs);
-  const dokkaiShare = measureUniqueLongestShare(dokkaiQs);
-  assert.ok(
-    dokkaiShare >= 0.1 && dokkaiShare <= 0.35,
-    `DOKKAI_PASSAGES unique-longest-is-answer share ${(dokkaiShare * 100).toFixed(1)}% outside 10%..35%`
-  );
-
-  const listeningShare = measureUniqueLongestShare(LISTENING_QUESTIONS);
-  assert.ok(
-    listeningShare >= 0.1 && listeningShare <= 0.35,
-    `LISTENING_QUESTIONS unique-longest-is-answer share ${(listeningShare * 100).toFixed(1)}% outside 10%..35%`
-  );
+  for (const [label, items] of [
+    ['DOKKAI_PASSAGES', DOKKAI_PASSAGES.flatMap((p) => p.qs)],
+    ['LISTENING_QUESTIONS', LISTENING_QUESTIONS],
+  ] as const) {
+    const m = measureBias(items);
+    assert.ok(
+      m.uniqueLongestShare >= 0.1 && m.uniqueLongestShare <= 0.35,
+      `${label} unique-longest-is-answer share ${(m.uniqueLongestShare * 100).toFixed(1)}% outside 10%..35%`
+    );
+    assert.ok(
+      m.uniqueShortestShare >= 0.1 && m.uniqueShortestShare <= 0.35,
+      `${label} unique-shortest-is-answer share ${(m.uniqueShortestShare * 100).toFixed(1)}% outside 10%..35%`
+    );
+    assert.ok(
+      m.extremeGap <= 0.1,
+      `${label} extreme-word gap ${(m.extremeGap * 100).toFixed(1)}pp exceeds 10pp (ans=${(m.ansExtremeShare * 100).toFixed(1)}%, dist=${(m.distExtremeShare * 100).toFixed(1)}%)`
+    );
+  }
 });
 
 test('sanitizeRubyHtml permits only bare ruby/rt/rp tags and escapes dangerous HTML/attributes', () => {
@@ -770,6 +802,500 @@ test('Regression: Bagian 5 UniDic-verified reading fixes remain intact', () => {
   assert.ok(byId.get('r21:paras[3]')?.includes('15<ruby>分<rt>ふん</rt></ruby>'));
   assert.ok(byId.get('r34:paras[0]')?.includes('<ruby>新<rt>あら</rt></ruby>たな'));
 });
+
+test('Regression (Fase 1): w258 品揃え uses しなぞろえ and compound rendaku/counter readings match verified table', () => {
+  const w258 = KOTOBA_LIST.find((w) => w.id === 'w258');
+  assert.ok(w258, 'Missing w258');
+  assert.equal(w258.ex, 'この店は品揃えがとても豊富だ。');
+  assert.equal(stripRubyHtml(w258.exRuby), w258.ex);
+  assert.ok(
+    w258.exRuby.includes('<ruby>品<rt>しな</rt></ruby><ruby>揃<rt>ぞろ</rt></ruby>え'),
+    `w258 exRuby must read 品揃え as しなぞろえ, got: ${w258.exRuby}`
+  );
+  assert.ok(!w258.exRuby.includes('<rt>そろ</rt>'), `w258 must not use そろ: ${w258.exRuby}`);
+
+  const allByKey = new Map<string, string>([
+    ...KANJI_VOCAB.map((k) => [`${k.id}:exRuby`, k.exRuby] as const),
+    ...KOTOBA_LIST.flatMap((w) => [
+      [`${w.id}:exRuby`, w.exRuby] as const,
+      ...(w.ex2Ruby ? [[`${w.id}:ex2Ruby`, w.ex2Ruby] as const] : []),
+    ]),
+    ...BUNPOU_LIST.flatMap((b) => [
+      [`${b.id}:ex`, b.ex] as const,
+      ...(b.ex2 ? [[`${b.id}:ex2`, b.ex2] as const] : []),
+    ]),
+    ...ONOMATOPOEIA_LIST.map((o) => [`${o.id}:exRuby`, o.exRuby] as const),
+    ...DOKKAI_PASSAGES.flatMap((p) => [
+      ...p.paras.map((t, i) => [`${p.id}:paras[${i}]`, t] as const),
+      ...(p.parasB || []).map((t, i) => [`${p.id}:parasB[${i}]`, t] as const),
+    ]),
+    ...LISTENING_QUESTIONS.flatMap((q) =>
+      q.lines.map((l, i) => [`${q.id}:lines[${i}].ruby`, l.ruby] as const)
+    ),
+  ]);
+
+  const rendakuTable: Array<[string, string, string]> = [
+    ['w258:exRuby', '<ruby>品<rt>しな</rt></ruby><ruby>揃<rt>ぞろ</rt></ruby>え', '品揃え -> しなぞろえ'],
+    ['r11:paras[0]', 'ゴミ<ruby>袋<rt>ぶくろ</rt></ruby>', 'ゴミ袋 -> ゴミぶくろ'],
+    ['ls_k9:lines[2].ruby', '<ruby>救急箱<rt>きゅうきゅうばこ</rt></ruby>', '救急箱 -> きゅうきゅうばこ'],
+    ['ls_k6:lines[4].ruby', '<ruby>張<rt>は</rt></ruby>り<ruby>紙<rt>がみ</rt></ruby>', '張り紙 -> はりがみ'],
+    ['w355:exRuby', '<ruby>枠組<rt>わくぐ</rt></ruby>み', '枠組み -> わくぐみ'],
+    ['ls_k9:lines[1].ruby', '<ruby>車組<rt>くるまぐみ</rt></ruby>', '車組 -> くるまぐみ'],
+    ['r30:paras[0]', '10%<ruby>引<rt>び</rt></ruby>き', '10%引き -> 10%びき'],
+    ['k128:exRuby', '<ruby>非常口<rt>ひじょうぐち</rt></ruby>', '非常口 -> ひじょうぐち'],
+    ['k293:exRuby', '<ruby>蛇口<rt>じゃぐち</rt></ruby>', '蛇口 -> じゃぐち'],
+    ['w139:exRuby', '<ruby>傷口<rt>きずぐち</rt></ruby>', '傷口 -> きずぐち'],
+    ['ono9:exRuby', '<ruby>入口<rt>いりぐち</rt></ruby>', '入口 -> いりぐち'],
+    ['ls_k5:lines[1].ruby', '<ruby>東口<rt>ひがしぐち</rt></ruby>', '東口 -> ひがしぐち'],
+    ['k946:exRuby', '<ruby>窓口<rt>まどぐち</rt></ruby>', '窓口 -> まどぐち'],
+    ['r7:paras[0]', '<ruby>今週中<rt>こんしゅうじゅう</rt></ruby>', '今週中 -> こんしゅうじゅう'],
+    ['r15:paras[0]', '<ruby>夏場<rt>なつば</rt></ruby>', '夏場 -> なつば'],
+    ['ls_g3:lines[5].ruby', '<ruby>仕事場<rt>しごとば</rt></ruby>', '仕事場 -> しごとば'],
+    ['ls_k5:lines[0].ruby', '<ruby>乗<rt>の</rt></ruby>り<ruby>場<rt>ば</rt></ruby>', '乗り場 -> のりば'],
+    ['r9:paras[0]', '<ruby>3日以内<rt>みっかいない</rt></ruby>', '3日以内 -> みっかいない (tanpa duplikasi 3)'],
+    ['r9:paras[0]', '<ruby>4日目<rt>よっかめ</rt></ruby>', '4日目 -> よっかめ (tanpa duplikasi 4)'],
+    ['r14:paras[1]', '<ruby>3日後<rt>みっかご</rt></ruby>', '3日後 -> みっかご'],
+    ['r30:paras[0]', '<ruby>5日前<rt>いつかまえ</rt></ruby>', '5日前 -> いつかまえ (tanpa duplikasi 5)'],
+    ['r30:paras[0]', '<ruby>1人<rt>ひとり</rt></ruby>', '1人 -> ひとり (tanpa duplikasi 1)'],
+  ];
+
+  for (const [key, expectedSnippet, desc] of rendakuTable) {
+    const html = allByKey.get(key);
+    assert.ok(html, `Missing entry ${key} for ${desc}`);
+    assert.ok(
+      html.includes(expectedSnippet),
+      `${key} (${desc}) expected ${expectedSnippet}, got: ${html}`
+    );
+  }
+});
+
+test('Furigana prevention (Fase 2): all q, opts[], and d fields have complete valid ruby except whitelisted target kanji on kanji-reading questions', () => {
+  const RUBY_PAIR_RE = /<ruby>([^<]+)<rt>([^<]+)<\/rt><\/ruby>/g;
+  const KANJI_RE = /[\u4e00-\u9faf\u3005]/;
+  const HIRA_RE = /[\u3040-\u309f]/;
+  const KANA_ONLY_RE = /^[\u3040-\u309f\u30a0-\u30ffー]+$/;
+  const ADJ_KANJI_RUBY_RE =
+    /([\u4e00-\u9faf\u3005]+<ruby>[^<]+<rt>[^<]+<\/rt><\/ruby>|<ruby>[^<]+<rt>[^<]+<\/rt><\/ruby>[\u4e00-\u9faf\u3005]+)/;
+
+  const extractReadingTarget = (plainQ: string): string | null => {
+    const mB = plainQ.match(/—\s*([^\s—]+)\s*の読み方は/);
+    if (mB) return mB[1];
+    const mA = plainQ.match(/^「([^」]+)」の読み方は/);
+    if (mA) return mA[1];
+    const mC = plainQ.match(/「([^」]+)」.*Bacaan/i);
+    if (mC) return mC[1];
+    return null;
+  };
+
+  const READING_PRACTICE_IDS = new Set([
+    'pr_orig_7',
+    'pr_orig_8',
+    'pr_orig_11',
+    'pr_orig_53',
+    'pr_orig_54',
+    'pr_orig_55',
+    'pr_orig_56',
+    'pr_orig_57',
+    'pr_orig_58',
+    'pr_orig_59',
+    'pr_orig_60',
+    'pr_orig_61',
+    'pr_orig_66',
+    'pr_orig_67',
+    'pr_orig_68',
+    'pr_orig_69',
+  ]);
+
+  const targets: Array<{label: string; html: string; whitelistedTarget?: string}> = [
+    ...DOKKAI_PASSAGES.flatMap((p) =>
+      p.qs.flatMap((q, qi) => [
+        {label: `DOKKAI[${p.id}].qs[${qi}].q`, html: q.q},
+        ...q.opts.map((opt, oi) => ({label: `DOKKAI[${p.id}].qs[${qi}].opts[${oi}]`, html: opt})),
+        {label: `DOKKAI[${p.id}].qs[${qi}].d`, html: q.d},
+      ])
+    ),
+    ...LISTENING_QUESTIONS.flatMap((l) => [
+      {label: `LISTENING[${l.id}].q`, html: l.q},
+      ...l.opts.map((opt, oi) => ({label: `LISTENING[${l.id}].opts[${oi}]`, html: opt})),
+      {label: `LISTENING[${l.id}].d`, html: l.d},
+    ]),
+    ...PRACTICE_QUESTIONS.flatMap((q) => {
+      const isRead = READING_PRACTICE_IDS.has(q.id);
+      const target = isRead ? extractReadingTarget(stripRubyHtml(q.q)) || undefined : undefined;
+      if (isRead) assert.ok(target, `PRACTICE reading question ${q.id} must have extractable target`);
+      return [
+        {label: `PRACTICE[${q.id}].q`, html: q.q, whitelistedTarget: target},
+        ...(q.opts || []).map((opt, oi) => ({label: `PRACTICE[${q.id}].opts[${oi}]`, html: opt})),
+        {label: `PRACTICE[${q.id}].d`, html: q.d},
+      ];
+    }),
+    ...KONTRAS_GROUPS.flatMap((g) =>
+      g.quiz.flatMap((q, qi) => [
+        {label: `KONTRAS[${g.id}].quiz[${qi}].q`, html: q.q},
+        ...q.opts.map((opt, oi) => ({label: `KONTRAS[${g.id}].quiz[${qi}].opts[${oi}]`, html: opt})),
+        {label: `KONTRAS[${g.id}].quiz[${qi}].d`, html: q.d},
+      ])
+    ),
+    ...DIAGNOSTIC_BANK.flatMap((q) => {
+      const isRead = q.type === 'Reading';
+      const target = isRead ? extractReadingTarget(stripRubyHtml(q.q)) || undefined : undefined;
+      if (isRead) assert.ok(target, `DIAGNOSTIC reading question ${q.id} must have extractable target`);
+      return [
+        {label: `DIAGNOSTIC[${q.id}].q`, html: q.q, whitelistedTarget: target},
+        ...q.opts.map((opt, oi) => ({label: `DIAGNOSTIC[${q.id}].opts[${oi}]`, html: opt})),
+        {label: `DIAGNOSTIC[${q.id}].d`, html: q.d},
+      ];
+    }),
+  ];
+
+  // Confirm all 121 reading questions keep target kanji plain AND annotate surrounding context kanji
+  let verifiedReadingCount = 0;
+  for (const t of targets) {
+    if (!t.whitelistedTarget) continue;
+    verifiedReadingCount++;
+    assert.ok(
+      t.html.includes(t.whitelistedTarget),
+      `${t.label}: queried target "${t.whitelistedTarget}" must remain plain/untagged in: ${t.html}`
+    );
+    // Ensure target kanji never appears inside <ruby>...</ruby>
+    for (const m of t.html.matchAll(RUBY_PAIR_RE)) {
+      assert.ok(
+        !t.whitelistedTarget.includes(m[1]) || m[1] === '方',
+        `${t.label}: target kanji "${t.whitelistedTarget}" leaked furigana in ${m[0]}`
+      );
+    }
+  }
+  assert.equal(verifiedReadingCount, 121, 'Expected 16 Practice + 105 Diagnostic = 121 reading questions');
+
+  const untaggedKanji: string[] = [];
+  const hiraInBase: string[] = [];
+  const adjacentKanji: string[] = [];
+  const invalidRt: string[] = [];
+
+  for (const t of targets) {
+    assertValidRubyMarkup(t.label, t.html);
+    let withoutRubies = t.html.replace(RUBY_PAIR_RE, '');
+    if (t.whitelistedTarget) {
+      withoutRubies = withoutRubies.split(t.whitelistedTarget).join('');
+    }
+    if (KANJI_RE.test(withoutRubies)) {
+      untaggedKanji.push(`${t.label} (${withoutRubies.match(/[\u4e00-\u9faf\u3005]+/g)?.join(',') ?? ''})`);
+    }
+    const htmlForAdj = t.whitelistedTarget
+      ? t.html.split(t.whitelistedTarget).join('__TARGET__')
+      : t.html;
+    if (ADJ_KANJI_RUBY_RE.test(htmlForAdj)) {
+      adjacentKanji.push(`${t.label}: ${htmlForAdj.match(ADJ_KANJI_RUBY_RE)?.[0]}`);
+    }
+    for (const m of t.html.matchAll(RUBY_PAIR_RE)) {
+      const base = m[1];
+      const rt = m[2];
+      if (!KANA_ONLY_RE.test(rt)) invalidRt.push(`${t.label}: ${m[0]}`);
+      if (HIRA_RE.test(base)) hiraInBase.push(`${t.label}: ${m[0]}`);
+    }
+  }
+
+  assert.deepEqual(untaggedKanji, [], `Fase 2 untagged kanji:\n${untaggedKanji.slice(0, 30).join('\n')}`);
+  assert.deepEqual(hiraInBase, [], `Fase 2 hiragana in ruby base:\n${hiraInBase.slice(0, 30).join('\n')}`);
+  assert.deepEqual(adjacentKanji, [], `Fase 2 adjacent untagged kanji:\n${adjacentKanji.slice(0, 30).join('\n')}`);
+  assert.deepEqual(invalidRt, [], `Fase 2 invalid <rt>:\n${invalidRt.slice(0, 30).join('\n')}`);
+});
+
+test('Furigana regression (Fase 1): 12+ fixed question/option/passage readings and global checks', () => {
+  const dokkaiById = new Map(DOKKAI_PASSAGES.map((p) => [p.id, p]));
+  const listeningById = new Map(LISTENING_QUESTIONS.map((l) => [l.id, l]));
+  const diagById = new Map(DIAGNOSTIC_BANK.map((d) => [d.id, d]));
+
+  // 1. Dokkai r21: 体内時計 -> <ruby>体内時計<rt>たいないどけい</rt></ruby>
+  const r21 = dokkaiById.get('r21')!;
+  assert.ok(r21.qs[1].opts[3].includes('<ruby>体内時計<rt>たいないどけい</rt></ruby>'), r21.qs[1].opts[3]);
+  assert.ok(r21.qs[1].d.includes('<ruby>体内時計<rt>たいないどけい</rt></ruby>'), r21.qs[1].d);
+  assert.ok(r21.qs[2].opts[1].includes('<ruby>体内時計<rt>たいないどけい</rt></ruby>'), r21.qs[2].opts[1]);
+
+  // 2. Listening ls_g2 opts[2]: 大けが -> <ruby>大<rt>おお</rt></ruby>けが
+  const lsG2 = listeningById.get('ls_g2')!;
+  assert.ok(lsG2.opts[2].includes('<ruby>大<rt>おお</rt></ruby>けが'), lsG2.opts[2]);
+
+  // 3. Dokkai r21 qs[2].opts[2]: 15分 -> 15<ruby>分<rt>ふん</rt></ruby>
+  assert.ok(r21.qs[2].opts[2].includes('15<ruby>分<rt>ふん</rt></ruby>'), r21.qs[2].opts[2]);
+
+  // 4. Dokkai r6 qs[2].opts[2]: 一点 -> <ruby>一点<rt>いってん</rt></ruby>
+  const r6 = dokkaiById.get('r6')!;
+  assert.ok(r6.qs[2].opts[2].includes('<ruby>一点<rt>いってん</rt></ruby>'), r6.qs[2].opts[2]);
+
+  // 5. Diagnostic n3v1.q & n3v55.opts[1]: 預 -> あず (never あづ)
+  const n3v1 = diagById.get('n3v1')!;
+  const n3v55 = diagById.get('n3v55')!;
+  assert.ok(n3v1.q.includes('<ruby>預<rt>あず</rt></ruby>ける'), n3v1.q);
+  assert.ok(n3v55.opts[1].includes('<ruby>預<rt>あず</rt></ruby>けて'), n3v55.opts[1]);
+
+  // 6. Listening ls_g5 opts[0]: 1万歩 -> 1<ruby>万歩<rt>まんぽ</rt></ruby>
+  const lsG5 = listeningById.get('ls_g5')!;
+  assert.ok(lsG5.opts[0].includes('1<ruby>万歩<rt>まんぽ</rt></ruby>'), lsG5.opts[0]);
+
+  // 7. Global fixes: 一晩中, 一日中, 現金払い
+  const lsP9 = listeningById.get('ls_p9')!;
+  assert.ok(lsP9.opts[2].includes('<ruby>一晩中<rt>ひとばんじゅう</rt></ruby>'), lsP9.opts[2]);
+  const lsS9 = listeningById.get('ls_s9')!;
+  assert.ok(lsS9.opts[0].includes('<ruby>一日中<rt>いちにちじゅう</rt></ruby>'), lsS9.opts[0]);
+  const r16 = dokkaiById.get('r16')!;
+  assert.ok(r16.qs[0].opts[1].includes('<ruby>現金払<rt>げんきんばら</rt></ruby>い'), r16.qs[0].opts[1]);
+
+  // Bonus dual-analyzer & counter catches: r31 貸出します, ls_p3 3分
+  const r31 = dokkaiById.get('r31')!;
+  assert.ok(r31.paras[0].includes('<ruby>貸出<rt>かしだ</rt></ruby>します'), r31.paras[0]);
+  const lsP3 = listeningById.get('ls_p3')!;
+  assert.ok(lsP3.opts[0].includes('3<ruby>分<rt>ぷん</rt></ruby>'), lsP3.opts[0]);
+
+  // Global absence checks across all ruby fields
+  const allRubyStrings: string[] = [
+    ...KANJI_VOCAB.flatMap((x) => [x.exRuby, (x as {ex2Ruby?: string}).ex2Ruby || '']),
+    ...KOTOBA_LIST.flatMap((x) => [x.exRuby, x.ex2Ruby || '']),
+    ...BUNPOU_LIST.flatMap((x) => [x.pRuby || '', x.ex, x.ex2 || '']),
+    ...ONOMATOPOEIA_LIST.map((x) => x.exRuby),
+    ...DOKKAI_PASSAGES.flatMap((p) => [
+      p.titleRuby || '',
+      ...p.paras,
+      ...(p.parasB || []),
+      ...p.qs.flatMap((q) => [q.q, ...q.opts, q.d]),
+    ]),
+    ...LISTENING_QUESTIONS.flatMap((l) => [...l.lines.map((ln) => ln.ruby), l.q, ...l.opts, l.d]),
+    ...PRACTICE_QUESTIONS.flatMap((q) => [q.q, ...(q.opts || []), q.d]),
+    ...KONTRAS_GROUPS.flatMap((g) => g.quiz.flatMap((q) => [q.q, ...q.opts, q.d])),
+    ...DIAGNOSTIC_BANK.flatMap((q) => [q.q, ...q.opts, q.d]),
+  ];
+  for (const s of allRubyStrings) {
+    assert.ok(!s.includes('<ruby>預<rt>あづ</rt></ruby>'), `Forbidden あづ reading in: ${s}`);
+    assert.ok(!s.includes('15<ruby>分<rt>ぶん</rt></ruby>'), `Forbidden 15ぶん reading in: ${s}`);
+    assert.ok(!s.includes('<ruby>大<rt>だい</rt></ruby>けが'), `Forbidden だいけが reading in: ${s}`);
+    assert.ok(!s.includes('<ruby>万<rt>まん</rt></ruby><ruby>歩<rt>ほ</rt></ruby>'), `Forbidden まんほ reading in: ${s}`);
+    assert.ok(!s.includes('<ruby>体内<rt>たいない</rt></ruby><ruby>時計<rt>とけい</rt></ruby>'), `Forbidden たいないとけい in: ${s}`);
+    assert.ok(!s.includes('<ruby>一<rt>いち</rt></ruby><ruby>晩<rt>ばん</rt></ruby><ruby>中<rt>ちゅう</rt></ruby>'), `Forbidden いちばんちゅう in: ${s}`);
+    assert.ok(!s.includes('<ruby>一<rt>いち</rt></ruby><ruby>日<rt>にち</rt></ruby><ruby>中<rt>ちゅう</rt></ruby>'), `Forbidden いちにちちゅう in: ${s}`);
+    assert.ok(!s.includes('<ruby>現金<rt>げんきん</rt></ruby><ruby>払<rt>はら</rt></ruby>い'), `Forbidden げんきんはらい in: ${s}`);
+  }
+});
+
+test('Content audit regression (Fase 1): all 30 high-severity audit fixes hold', () => {
+  const diag = new Map(DIAGNOSTIC_BANK.map((q) => [q.id, q]));
+  const prac = new Map(PRACTICE_QUESTIONS.map((q) => [q.id, q]));
+  const kontras = new Map(KONTRAS_GROUPS.map((g) => [g.id, g]));
+
+  // DIAGNOSTIC_BANK grammar/vocab disambiguation & grammatical fixes
+  assert.ok(!diag.get('n2g11')!.opts.includes('ものか'));
+  assert.ok(stripRubyHtml(diag.get('n2g69')!.q).includes('大役は無理だ'));
+  assert.ok(!diag.get('n2g71')!.opts.some((o) => stripRubyHtml(o) === 'に違いない'));
+  assert.ok(!diag.get('n2g75')!.opts.some((o) => stripRubyHtml(o) === '途中'));
+  assert.ok(stripRubyHtml(diag.get('n2g81')!.q).includes('ただ人前で緊張するだけだ'));
+  assert.ok(!diag.get('n2v28')!.opts.includes('sibuk sekali'));
+  assert.ok(!diag.get('n2v28')!.opts.includes('terburu-buru'));
+  assert.ok(!diag.get('n2v35')!.opts.includes('evaluasi diri'));
+  assert.ok(!diag.get('n2v51')!.opts.some((o) => stripRubyHtml(o) === '没頭'));
+  assert.ok(stripRubyHtml(diag.get('n2v65')!.q).includes('時間はまだ十分あるから'));
+  assert.ok(!diag.get('n3g18')!.opts.some((o) => stripRubyHtml(o) === 'に対して'));
+  assert.ok(stripRubyHtml(diag.get('n3g30')!.q).includes('まだ字が読めない'));
+  assert.ok(!diag.get('n3g37')!.opts.includes('ところなのに'));
+  assert.ok(!diag.get('n3v34')!.opts.includes('membawa'));
+  assert.ok(!diag.get('n3v37')!.opts.includes('tergesa'));
+  assert.ok(!diag.get('n3v39')!.opts.includes('ragu'));
+  assert.ok(!diag.get('n3v48')!.opts.includes('cerewet'));
+  assert.equal(stripRubyHtml(diag.get('n3v58')!.opts[diag.get('n3v58')!.a]), '慣れて');
+
+  // KONTRAS_GROUPS fixes
+  const g2q0 = kontras.get('g2')!.quiz[0];
+  assert.ok(!g2q0.opts.some((o) => stripRubyHtml(o) === 'に違いない'));
+  const g3q0 = kontras.get('g3')!.quiz[0];
+  assert.ok(stripRubyHtml(g3q0.q).includes('電車の遅れの____'));
+  assert.ok(!g3q0.opts.includes('ため'));
+  const g6q0 = kontras.get('g6')!.quiz[0];
+  assert.ok(stripRubyHtml(g6q0.q).includes('喉の調子が悪いだけだ'));
+  const g6q1 = kontras.get('g6')!.quiz[1];
+  assert.ok(stripRubyHtml(g6q1.q).includes('休む時間すらない'));
+  assert.equal(g6q1.opts[g6q1.a], 'どころか');
+  const g6q2 = kontras.get('g6')!.quiz[2];
+  assert.ok(!g6q2.opts.includes('ものか'));
+
+  // PRACTICE_QUESTIONS fixes
+  assert.ok(!prac.get('pr_orig_2')!.opts!.includes('ところ'));
+  assert.ok(!prac.get('pr_orig_15')!.opts!.includes('にくい'));
+  assert.ok(!prac.get('pr_orig_15')!.opts!.includes('づらい'));
+  assert.ok(!prac.get('pr_orig_35')!.opts!.includes('について'));
+  assert.ok(!prac.get('pr_orig_37')!.opts!.some((o) => stripRubyHtml(o) === '途中'));
+  const pr65 = prac.get('pr_orig_65')!;
+  assert.ok(pr65.acceptedAnswers?.includes('最中'));
+  assert.ok(pr65.acceptedAnswers?.includes('さいちゅう'));
+  assert.ok(Boolean(pr65.hint && pr65.hint.length > 0));
+  const ord6 = prac.get('pr_ord_6')!;
+  assert.deepEqual(ord6.correctOrder, [0, 3, 1, 2]);
+  const ord7 = prac.get('pr_ord_7')!;
+  assert.deepEqual(ord7.correctOrder, [1, 3, 0, 2]);
+});
+
+test('Furigana coverage & regression (Fase 2): all remaining learner-facing fields have valid, complete ruby', () => {
+  const RUBY_PAIR_RE = /<ruby>([^<]+)<rt>([^<]+)<\/rt><\/ruby>/g;
+  const KANJI_RE = /[\u4e00-\u9faf\u3005]/;
+  const HIRA_RE = /[\u3040-\u309f]/;
+  const KANA_ONLY_RE = /^[\u3040-\u309f\u30a0-\u30ffー]+$/;
+
+  // All 34 Dokkai passages must have titleRuby matching plain title
+  assert.equal(DOKKAI_PASSAGES.length, 34);
+  for (const p of DOKKAI_PASSAGES) {
+    assert.ok(p.titleRuby && p.titleRuby.length > 0, `DOKKAI[${p.id}] missing titleRuby`);
+    assert.equal(stripRubyHtml(p.titleRuby), p.title, `DOKKAI[${p.id}] titleRuby plain text mismatch`);
+  }
+
+  // All collocations with entries must have matching collocationsRuby array preserving plain text
+  const checkCollocations = (
+    dataset: string,
+    items: Array<{id: string; collocations?: [string, string][]; collocationsRuby?: string[]}>
+  ) => {
+    for (const item of items) {
+      if (!item.collocations || item.collocations.length === 0) continue;
+      assert.ok(item.collocationsRuby, `${dataset}[${item.id}] missing collocationsRuby`);
+      assert.equal(
+        item.collocationsRuby.length,
+        item.collocations.length,
+        `${dataset}[${item.id}] collocationsRuby length mismatch`
+      );
+      item.collocations.forEach(([plain], idx) => {
+        assert.equal(
+          stripRubyHtml(item.collocationsRuby![idx]),
+          plain,
+          `${dataset}[${item.id}].collocationsRuby[${idx}] plain text mismatch`
+        );
+      });
+    }
+  };
+  checkCollocations('KANJI_VOCAB', KANJI_VOCAB);
+  checkCollocations('KOTOBA_LIST', KOTOBA_LIST);
+  checkCollocations('ONOMATOPOEIA_LIST', ONOMATOPOEIA_LIST);
+
+  const targets: Array<{label: string; html: string}> = [
+    ...N2_CLOZE_PASSAGES.map((p) => ({label: `N2_CLOZE[${p.id}].body`, html: p.body})),
+    ...N2_USAGE_LIST.flatMap((u) =>
+      u.opts.map((opt, idx) => ({label: `N2_USAGE[${u.id}].opts[${idx}]`, html: opt}))
+    ),
+    ...N2_PARAPHRASE_LIST.flatMap((p) =>
+      p.opts.map((opt, idx) => ({label: `N2_PARAPHRASE[${p.id}].opts[${idx}]`, html: opt}))
+    ),
+    ...LISTENING_QUESTIONS.map((l) => ({label: `LISTENING[${l.id}].situation`, html: l.situation})),
+    ...KONTRAS_GROUPS.flatMap((g) =>
+      g.items.map(([, , ex], idx) => ({label: `KONTRAS[${g.id}].items[${idx}][2]`, html: ex}))
+    ),
+    ...CONFUSABLE_KANJI.flatMap((ck) => [
+      {label: `CONFUSABLE_KANJI[${ck.id}].quiz.q`, html: ck.quiz.q},
+      {label: `CONFUSABLE_KANJI[${ck.id}].quiz.d`, html: ck.quiz.d},
+    ]),
+    ...DOKKAI_PASSAGES.flatMap((p) => [
+      {label: `DOKKAI[${p.id}].titleRuby`, html: p.titleRuby || ''},
+      ...(p.infoTable
+        ? [
+            ...p.infoTable.headers.map((h, i) => ({
+              label: `DOKKAI[${p.id}].infoTable.headers[${i}]`,
+              html: h,
+            })),
+            ...p.infoTable.rows.flatMap((row, ri) =>
+              row.map((cell, ci) => ({
+                label: `DOKKAI[${p.id}].infoTable.rows[${ri}][${ci}]`,
+                html: cell,
+              }))
+            ),
+          ]
+        : []),
+    ]),
+    ...COMPOUND_VERBS.map((v) => ({label: `COMPOUND_VERBS[${v.id}].exRuby`, html: v.exRuby})),
+    ...KANJI_VOCAB.flatMap((k) =>
+      (k.collocationsRuby || []).map((r, i) => ({
+        label: `KANJI_VOCAB[${k.id}].collocationsRuby[${i}]`,
+        html: r,
+      }))
+    ),
+    ...KOTOBA_LIST.flatMap((w) =>
+      (w.collocationsRuby || []).map((r, i) => ({
+        label: `KOTOBA_LIST[${w.id}].collocationsRuby[${i}]`,
+        html: r,
+      }))
+    ),
+    ...ONOMATOPOEIA_LIST.flatMap((o) =>
+      (o.collocationsRuby || []).map((r, i) => ({
+        label: `ONOMATOPOEIA_LIST[${o.id}].collocationsRuby[${i}]`,
+        html: r,
+      }))
+    ),
+  ];
+
+  const untagged: string[] = [];
+  const invalidRt: string[] = [];
+  const hiraInBase: string[] = [];
+
+  for (const t of targets) {
+    assertValidRubyMarkup(t.label, t.html);
+    const withoutRuby = t.html.replace(RUBY_PAIR_RE, '');
+    if (KANJI_RE.test(withoutRuby)) {
+      untagged.push(`${t.label}: ${withoutRuby.match(/[\u4e00-\u9faf\u3005]+/g)?.join(',') ?? ''}`);
+    }
+    for (const m of t.html.matchAll(RUBY_PAIR_RE)) {
+      if (!KANA_ONLY_RE.test(m[2])) invalidRt.push(`${t.label}: ${m[0]}`);
+      if (HIRA_RE.test(m[1])) hiraInBase.push(`${t.label}: ${m[0]}`);
+    }
+  }
+
+  assert.deepEqual(untagged, [], `Fase 2 remaining untagged kanji:\n${untagged.slice(0, 20).join('\n')}`);
+  assert.deepEqual(invalidRt, [], `Fase 2 invalid <rt>:\n${invalidRt.slice(0, 20).join('\n')}`);
+  assert.deepEqual(hiraInBase, [], `Fase 2 hiragana in ruby base:\n${hiraInBase.slice(0, 20).join('\n')}`);
+
+  // Regression assertions on specific Fase 2 reading fixes
+  const r28 = DOKKAI_PASSAGES.find((p) => p.id === 'r28')!;
+  assert.ok(r28.infoTable!.rows[3][1].includes('<ruby>金<rt>きん</rt></ruby>'));
+  assert.ok(r28.infoTable!.rows[0][1].includes('<ruby>火<rt>か</rt></ruby>・<ruby>木<rt>もく</rt></ruby>'));
+  const r29 = DOKKAI_PASSAGES.find((p) => p.id === 'r29')!;
+  assert.ok(r29.infoTable!.rows[2][1].includes('<ruby>毎週<rt>まいしゅう</rt></ruby><ruby>日<rt>にち</rt></ruby>'));
+  assert.ok(r29.infoTable!.rows[3][1].includes('<ruby>3日間<rt>みっかかん</rt></ruby>'));
+  const r30 = DOKKAI_PASSAGES.find((p) => p.id === 'r30')!;
+  assert.ok(r30.infoTable!.headers[2].includes('<ruby>着<rt>ちゃく</rt></ruby>'));
+  const r31 = DOKKAI_PASSAGES.find((p) => p.id === 'r31')!;
+  assert.ok(r31.infoTable!.rows[2][3].includes('30<ruby>分<rt>ぷん</rt></ruby>'));
+  const ono20 = ONOMATOPOEIA_LIST.find((o) => o.id === 'ono20')!;
+  assert.ok(ono20.collocationsRuby![0].includes('<ruby>上<rt>うえ</rt></ruby>が'));
+  const par8 = N2_PARAPHRASE_LIST.find((p) => p.id === 'par8')!;
+  assert.ok(par8.opts[1].includes('<ruby>他<rt>ほか</rt></ruby>の'));
+  const usg20 = N2_USAGE_LIST.find((u) => u.id === 'usg20')!;
+  assert.ok(usg20.opts[3].includes('<ruby>料理人<rt>りょうりにん</rt></ruby>'));
+});
+
+test('Lightweight curriculumMeta matches live datasets exactly', async () => {
+  const {ALL_STUDY_IDS, CURRICULUM_COUNTS} = await import('./curriculumMeta');
+  assert.equal(CURRICULUM_COUNTS.kanjiVocab, KANJI_VOCAB.length);
+  assert.equal(CURRICULUM_COUNTS.kanjiVocabN2, KANJI_VOCAB.filter((k) => k.lv === 'N2').length);
+  assert.equal(CURRICULUM_COUNTS.kanjiVocabN3, KANJI_VOCAB.filter((k) => k.lv !== 'N2').length);
+  assert.equal(CURRICULUM_COUNTS.kotoba, KOTOBA_LIST.length);
+  assert.equal(CURRICULUM_COUNTS.bunpou, BUNPOU_LIST.length);
+  assert.equal(CURRICULUM_COUNTS.bunpouN2, BUNPOU_LIST.filter((b) => b.lv === 'N2').length);
+  assert.equal(CURRICULUM_COUNTS.bunpouN3, BUNPOU_LIST.filter((b) => b.lv !== 'N2').length);
+  assert.equal(CURRICULUM_COUNTS.kanjiChars, KANJI_CHARS.length);
+  assert.equal(CURRICULUM_COUNTS.onomatopoeia, ONOMATOPOEIA_LIST.length);
+  assert.equal(CURRICULUM_COUNTS.kontrasGroups, KONTRAS_GROUPS.length);
+  assert.equal(CURRICULUM_COUNTS.dokkaiPassages, DOKKAI_PASSAGES.length);
+  assert.equal(CURRICULUM_COUNTS.listeningQuestions, LISTENING_QUESTIONS.length);
+  assert.equal(CURRICULUM_COUNTS.diagnosticBank, DIAGNOSTIC_BANK.length);
+  assert.equal(CURRICULUM_COUNTS.compoundVerbs, COMPOUND_VERBS.length);
+  assert.equal(CURRICULUM_COUNTS.confusableKanji, CONFUSABLE_KANJI.length);
+  assert.equal(
+    CURRICULUM_COUNTS.n2FormatQuestions,
+    N2_GOKEISEI_LIST.length +
+      N2_CLOZE_PASSAGES.reduce((s, p) => s + p.blanks.length, 0) +
+      N2_USAGE_LIST.length +
+      N2_PARAPHRASE_LIST.length
+  );
+  assert.deepEqual(ALL_STUDY_IDS, [
+    ...KANJI_VOCAB.map((k) => k.id),
+    ...KOTOBA_LIST.map((w) => w.id),
+    ...BUNPOU_LIST.map((b) => b.id),
+  ]);
+});
+
+
+
 
 
 

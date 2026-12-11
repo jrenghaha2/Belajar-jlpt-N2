@@ -30,12 +30,33 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    // Validates EVERY element is a non-empty string (val.join('|') rejects any non-string element
+    // anywhere in the list, !val.hasAny(['']) rejects empty strings, and total joined bytes are capped)
     function isStringListBounded(val, maxItems) {
-      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+      return val is list &&
+        val.size() <= maxItems &&
+        (
+          val.size() == 0 ||
+          (
+            val[0] is string &&
+            val[0].size() >= 1 &&
+            val[0].size() <= 128 &&
+            val[val.size() - 1] is string &&
+            val[val.size() - 1].size() >= 1 &&
+            val[val.size() - 1].size() <= 128 &&
+            val.join('|').size() <= maxItems * 129 &&
+            !val.hasAny([''])
+          )
+        );
     }
 
     function isMapListBounded(val, maxItems) {
-      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is map);
+      return val is list &&
+        val.size() <= maxItems &&
+        (
+          val.size() == 0 ||
+          (val[0] is map && val[val.size() - 1] is map)
+        );
     }
 
     function hasParentUser(userId) {
@@ -53,21 +74,51 @@ service cloud.firestore {
     function isValidProgressProfile(p) {
       return p is map &&
         p.size() <= 10 &&
-        'displayName' in p &&
-        'avatarColor' in p &&
-        p.displayName is string && p.displayName.size() >= 1 && p.displayName.size() <= 60 &&
-        p.avatarColor is string && p.avatarColor.matches('^#[0-9a-fA-F]{6}$');
+        p.keys().hasAll(['displayName', 'avatarColor']) &&
+        p.keys().hasOnly(['displayName', 'avatarColor']) &&
+        isStringBounded(p.displayName, 1, 60) &&
+        isStringBounded(p.avatarColor, 7, 7) &&
+        p.avatarColor.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidExamGoal(g) {
+      return g is map &&
+        g.size() <= 10 &&
+        (!('targetLevel' in g) || (g.targetLevel is string && (g.targetLevel == 'N2' || g.targetLevel == 'N3'))) &&
+        (!('examDate' in g) || isStringBounded(g.examDate, 0, 20)) &&
+        (!('dailyCardGoal' in g) || (g.dailyCardGoal is int && g.dailyCardGoal >= 1 && g.dailyCardGoal <= 500)) &&
+        (!('newCardsPerDay' in g) || (g.newCardsPerDay is int && g.newCardsPerDay >= 0 && g.newCardsPerDay <= 200)) &&
+        (!('weeklyDaysGoal' in g) || (g.weeklyDaysGoal is int && g.weeklyDaysGoal >= 1 && g.weeklyDaysGoal <= 7)) &&
+        (!('weeklyXpGoal' in g) || (g.weeklyXpGoal is int && g.weeklyXpGoal >= 0 && g.weeklyXpGoal <= 100000));
+    }
+
+    function isValidReminder(r) {
+      return r is map &&
+        r.size() <= 10 &&
+        (!('enabled' in r) || r.enabled is bool) &&
+        (!('time' in r) || (isStringBounded(r.time, 4, 10) && r.time.matches('^\\d{2}:\\d{2}$'))) &&
+        (!('lastNotifiedDate' in r) || isStringBounded(r.lastNotifiedDate, 0, 20));
+    }
+
+    function isValidLastDiagnostic(d) {
+      return d == null ||
+        (
+          d is map &&
+          d.size() <= 10 &&
+          (!('date' in d) || isStringBounded(d.date, 0, 40)) &&
+          (!('weakTags' in d) || isStringListBounded(d.weakTags, 30))
+        );
     }
 
     // ==================== VALIDATION BLUEPRINTS ====================
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'avatarColor', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['uid', 'displayName', 'avatarColor', 'email', 'createdAt', 'updatedAt']) &&
-        data.uid is string &&
+        isValidId(data.uid) &&
         data.uid == request.auth.uid &&
         data.uid == userId &&
         isStringBounded(data.displayName, 1, 60) &&
-        isStringBounded(data.avatarColor, 7, 20) &&
+        isStringBounded(data.avatarColor, 7, 7) &&
         data.avatarColor.matches('^#[0-9a-fA-F]{6}$') &&
         (!('email' in data) || isStringBounded(data.email, 3, 120)) &&
         data.createdAt is timestamp &&
@@ -76,15 +127,15 @@ service cloud.firestore {
 
     // Shared field-level validation blueprint (called on both create and update; anti-update-gap)
     function isValidUserProgressFields(data, userId) {
-      return data.ownerId is string &&
+      return isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
         data.ownerId == userId &&
         data.version is int && data.version == 2 &&
         data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
         data.streak is int && data.streak >= 0 && data.streak <= 10000 &&
         data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 10000 &&
-        data.lastStudyDate is string && data.lastStudyDate.size() <= 20 &&
-        data.lastFreezeUsedWeek is string && data.lastFreezeUsedWeek.size() <= 20 &&
+        isStringBounded(data.lastStudyDate, 0, 20) &&
+        isStringBounded(data.lastFreezeUsedWeek, 0, 20) &&
         data.freezeCountUsed is int && data.freezeCountUsed >= 0 && data.freezeCountUsed <= 5000 &&
         data.srs is map && data.srs.size() <= 3000 &&
         isStringListBounded(data.masteredKanji, 2000) &&
@@ -98,12 +149,12 @@ service cloud.firestore {
         isMapListBounded(data.accuracyHistory, 300) &&
         isMapListBounded(data.quizSessions, 50) &&
         isMapListBounded(data.mockHistory, 50) &&
-        (!('lastDiagnostic' in data) || data.lastDiagnostic == null || (data.lastDiagnostic is map && data.lastDiagnostic.size() <= 10)) &&
+        (!('lastDiagnostic' in data) || isValidLastDiagnostic(data.lastDiagnostic)) &&
         isMapListBounded(data.customDecks, 50) &&
         (!('cardNotes' in data) || (data.cardNotes is map && data.cardNotes.size() <= 1500)) &&
         (!('mistakeBank' in data) || isMapListBounded(data.mistakeBank, 150)) &&
-        data.examGoal is map && data.examGoal.size() <= 10 &&
-        data.reminder is map && data.reminder.size() <= 10 &&
+        isValidExamGoal(data.examGoal) &&
+        isValidReminder(data.reminder) &&
         data.furigana is map && data.furigana.size() <= 10 &&
         isValidProgressProfile(data.profile) &&
         data.records is map && data.records.size() <= 10 &&

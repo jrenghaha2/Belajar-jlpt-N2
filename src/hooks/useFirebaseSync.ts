@@ -7,6 +7,7 @@ import {
 } from '../firebase';
 import type {AppState} from '../types';
 import {
+  buildCloudTruncationWarning,
   clearCloudSyncCache,
   ensureUserProfileDoc,
   pullCloudProgress,
@@ -45,16 +46,16 @@ export function useFirebaseSync({
 
   const userUid = user?.uid ?? null;
   const userRef = useRef<User | null>(user);
-  userRef.current = user;
-
   const stateRef = useRef(state);
-  stateRef.current = state;
-
   const notifyRef = useRef(notify);
-  notifyRef.current = notify;
-
   const applySyncedRef = useRef(applySyncedState);
-  applySyncedRef.current = applySyncedState;
+
+  useEffect(() => {
+    userRef.current = user;
+    stateRef.current = state;
+    notifyRef.current = notify;
+    applySyncedRef.current = applySyncedState;
+  });
 
   const hydratedUidRef = useRef<string | null>(null);
   const profileDocEnsuredUidRef = useRef<string | null>(null);
@@ -62,27 +63,21 @@ export function useFirebaseSync({
   const cloudDocExistsRef = useRef<boolean>(false);
   const lastPushedSigRef = useRef<string>('');
   const lastSyncedProfileSigRef = useRef<string>('');
-  const payloadWarnedRef = useRef<boolean>(false);
+  const lastWarnSigRef = useRef<string>('');
   const suppressNextPushRef = useRef<boolean>(false);
   const manualSyncInFlightRef = useRef<boolean>(false);
 
   const warnIfPayloadConstrained = useCallback(
     (res: {byteSize: number; truncatedFields: string[]; nearLimit: boolean}) => {
-      if (payloadWarnedRef.current) return;
-      if (!res.nearLimit && res.truncatedFields.length === 0) return;
-      payloadWarnedRef.current = true;
-      const kb = Math.round(res.byteSize / 1024);
-      const parts: string[] = [];
-      if (res.nearLimit) {
-        parts.push(`ukuran data cloud mendekati batas 1 MB (${kb} KB)`);
-      }
-      if (res.truncatedFields.length > 0) {
-        parts.push(`sebagian riwayat dibatasi untuk cloud (${res.truncatedFields.join(', ')})`);
-      }
-      notifyRef.current(
-        `Peringatan Sync Cloud: ${parts.join(' & ')}. Disarankan rutin ekspor Backup JSON lokal.`,
-        'info'
-      );
+      const msg = buildCloudTruncationWarning(res);
+      if (!msg) return;
+      const sig = `${res.nearLimit ? '1' : '0'}|${[...res.truncatedFields].sort().join(',')}`;
+      // Always alert immediately whenever srs or customDecks are truncated or the warning signature changes
+      const hasCriticalTruncation =
+        res.truncatedFields.includes('srs') || res.truncatedFields.includes('customDecks');
+      if (!hasCriticalTruncation && lastWarnSigRef.current === sig) return;
+      lastWarnSigRef.current = sig;
+      notifyRef.current(msg, hasCriticalTruncation ? 'error' : 'info');
     },
     []
   );
@@ -126,7 +121,7 @@ export function useFirebaseSync({
             cloudDocExistsRef.current = false;
             lastPushedSigRef.current = '';
             lastSyncedProfileSigRef.current = '';
-            payloadWarnedRef.current = false;
+            lastWarnSigRef.current = '';
             setSyncStatus('idle');
             setSyncError(null);
           }

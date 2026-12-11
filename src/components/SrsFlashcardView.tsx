@@ -17,11 +17,13 @@ import {
   Volume2,
 } from 'lucide-react';
 import type {AppState, Difficulty, JlptLevel, SrsCardState, SrsRating} from '../types';
-import {BUNPOU_LIST, KANJI_VOCAB, KOTOBA_LIST} from '../data';
+import {BUNPOU_LIST} from '../data/bunpou';
+import {KANJI_VOCAB, KOTOBA_LIST} from '../data/vocab';
 import {buildDueQueue, isLeechCard, previewIntervals, toDateKey} from '../utils/srs';
 import {shuffleArray} from '../utils/shuffle';
 import {speakJapanese} from '../utils/tts';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 type DeckSource = 'kanji' | 'kotoba' | 'bunpou' | string; // `custom:<id>`
 type StatusFilterKey = 'unmarked' | 'mastered' | 'hard' | 'leech' | 'suspended';
@@ -49,6 +51,7 @@ export function SrsFlashcardView({
   onSetCardNote,
   onToggleSuspendCard,
   initialDeck = 'kanji',
+  onSessionActiveChange,
 }: {
   state: AppState;
   onRate: (id: string, deck: SrsCardState['deck'], rating: SrsRating) => void;
@@ -65,6 +68,7 @@ export function SrsFlashcardView({
   onSetCardNote?: (id: string, note: string) => void;
   onToggleSuspendCard?: (id: string, deck: SrsCardState['deck']) => void;
   initialDeck?: DeckSource;
+  onSessionActiveChange?: (active: boolean) => void;
 }) {
   const [deckSource, setDeckSource] = useState<DeckSource>(initialDeck);
   const [studyMode, setStudyMode] = useState<'srs' | 'browse'>('srs');
@@ -85,6 +89,17 @@ export function SrsFlashcardView({
 
   const pointerDownRef = useRef<{x: number; y: number} | null>(null);
   const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const busy = studyMode === 'srs' && !sessionDone && (flipped || sessionReviewed > 0);
+    onSessionActiveChange?.(busy);
+  }, [studyMode, sessionDone, flipped, sessionReviewed, onSessionActiveChange]);
+
+  useEffect(() => {
+    return () => {
+      onSessionActiveChange?.(false);
+    };
+  }, [onSessionActiveChange]);
 
   useEffect(() => {
     if (!confirmResetMastered) return;
@@ -818,7 +833,7 @@ export function SrsFlashcardView({
                   </div>
 
                   <div className="my-6 text-center select-text">
-                    <div
+                    <Jp as="div"
                       className={`jp font-extrabold tracking-tight text-slate-900 dark:text-white ${
                         frontLen >= 6
                           ? 'text-3xl sm:text-5xl'
@@ -835,11 +850,11 @@ export function SrsFlashcardView({
                       ) : (
                         currentCard.front
                       )}
-                    </div>
+                    </Jp>
                     {state.furigana.flashcards && currentCard.reading && (
-                      <div className="jp mt-3 text-base font-medium text-slate-500 dark:text-slate-400">
+                      <Jp as="div" className="mt-3 text-base font-medium text-slate-500 dark:text-slate-400">
                         {currentCard.reading}
-                      </div>
+                      </Jp>
                     )}
                   </div>
 
@@ -865,17 +880,17 @@ export function SrsFlashcardView({
                   <div className="space-y-3 py-2 select-text">
                     <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
                       <div>
-                        <span className="jp text-2xl font-bold text-slate-900 dark:text-white">
+                        <Jp className="text-2xl font-bold text-slate-900 dark:text-white">
                           {currentCard.frontRuby ? (
                             <RubyText html={currentCard.frontRuby} showFurigana={true} />
                           ) : (
                             currentCard.front
                           )}
-                        </span>
+                        </Jp>
                         {currentCard.reading && (
-                          <span className="jp ml-2 text-sm font-medium text-sky-700 dark:text-sky-400">
+                          <Jp className="ml-2 text-sm font-medium text-sky-700 dark:text-sky-400">
                             {currentCard.reading}
-                          </span>
+                          </Jp>
                         )}
                       </div>
                       <span className="text-base font-bold text-emerald-700 dark:text-emerald-400">
@@ -887,9 +902,9 @@ export function SrsFlashcardView({
                       <div className="rounded-xl bg-slate-50 p-3.5 dark:bg-slate-800/60">
                         <div className="flex items-start justify-between gap-2">
                           {currentCard.deck === 'custom' ? (
-                            <span className="jp text-sm leading-relaxed text-slate-900 dark:text-slate-100">
+                            <Jp className="text-sm leading-relaxed text-slate-900 dark:text-slate-100">
                               {currentCard.exampleRuby}
-                            </span>
+                            </Jp>
                           ) : (
                             <RubyText
                               html={currentCard.exampleRuby}

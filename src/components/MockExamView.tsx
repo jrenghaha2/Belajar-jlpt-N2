@@ -1,13 +1,22 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {AlertTriangle, CheckCircle2, Clock, Headphones, Info, Play, ShieldAlert, Square, Trophy} from 'lucide-react';
-import {DIAGNOSTIC_BANK, DOKKAI_PASSAGES, LISTENING_QUESTIONS} from '../data';
+import {AlertTriangle, CheckCircle2, Clock, Headphones, Info, Play, RotateCcw, ShieldAlert, Square, Trash2, Trophy} from 'lucide-react';
+import {DIAGNOSTIC_BANK} from '../data/diagnostic';
+import {DOKKAI_PASSAGES} from '../data/dokkai';
+import {LISTENING_QUESTIONS} from '../data/listening';
 import type {AppState, DiagnosticQuestion, DokkaiPassage, ListeningQuestion, MockExamRecord} from '../types';
+import {
+  clearMockExamDraft,
+  loadMockExamDraft,
+  saveMockExamDraft,
+  type MockExamDraft,
+} from '../utils/examDraft';
 import {calculateJlptScore, calculateWrittenMockScore} from '../utils/jlptScoring';
 import type {MistakeInput} from '../utils/mistakes';
 import {stripRubyHtml} from '../utils/ruby';
 import {shuffleArray, shuffleOptions} from '../utils/shuffle';
 import {playListeningAudio, speakDialogue, stopSpeaking} from '../utils/tts';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 type MockStage = 'intro' | 'sec1' | 'sec2' | 'sec3' | 'result';
 type MockScale = 'full_length' | 'mini';
@@ -42,14 +51,18 @@ export function MockExamView({
   state,
   onFinishMock,
   onAddMistakes,
+  onSessionActiveChange,
 }: {
   state: AppState;
   onFinishMock: (record: MockExamRecord, wrongCardIds: string[]) => void;
   onAddMistakes?: (items: MistakeInput[]) => void;
+  onSessionActiveChange?: (active: boolean) => void;
 }) {
   const [examScale, setExamScale] = useState<MockScale>('full_length');
   const [examMode, setExamMode] = useState<'written' | 'full'>('written');
   const [stage, setStage] = useState<MockStage>('intro');
+  const [seed, setSeed] = useState(0);
+  const [savedDraft, setSavedDraft] = useState<MockExamDraft | null>(() => loadMockExamDraft());
   const [sec1Items, setSec1Items] = useState<ShuffledDiag[]>([]);
   const [sec2Items, setSec2Items] = useState<ShuffledDokkai[]>([]);
   const [sec3Items, setSec3Items] = useState<ShuffledListening[]>([]);
@@ -71,18 +84,157 @@ export function MockExamView({
 
   const cancelAudioRef = useRef<(() => void) | null>(null);
   const timerExpireHandlerRef = useRef<() => void>(() => {});
+  const latestDraftPayloadRef = useRef<Omit<MockExamDraft, 'version' | 'savedAt' | 'expiresAt'> | null>(
+    null
+  );
 
   useEffect(() => {
     return () => {
       cancelAudioRef.current?.();
       stopSpeaking();
+      onSessionActiveChange?.(false);
     };
-  }, []);
+  }, [onSessionActiveChange]);
+
+  const isActiveStage = stage === 'sec1' || stage === 'sec2' || stage === 'sec3';
+
+  useEffect(() => {
+    onSessionActiveChange?.(isActiveStage);
+  }, [isActiveStage, onSessionActiveChange]);
+
+  useEffect(() => {
+    if (!isActiveStage || sec1Items.length === 0) {
+      latestDraftPayloadRef.current = null;
+      return;
+    }
+    const payload: Omit<MockExamDraft, 'version' | 'savedAt' | 'expiresAt'> = {
+      examScale,
+      examMode,
+      stage,
+      seed,
+      startedAt,
+      secondsLeft,
+      sec1Ids: sec1Items.map((q) => q.id),
+      sec2PassageIds: sec2Items.map((b) => b.passage.id),
+      sec3Ids: sec3Items.map((l) => l.id),
+      sec1Ans,
+      sec2Ans,
+      sec3Ans,
+      sec3Plays,
+    };
+    latestDraftPayloadRef.current = payload;
+  }, [
+    isActiveStage,
+    examScale,
+    examMode,
+    stage,
+    seed,
+    startedAt,
+    secondsLeft,
+    sec1Items,
+    sec2Items,
+    sec3Items,
+    sec1Ans,
+    sec2Ans,
+    sec3Ans,
+    sec3Plays,
+  ]);
+
+  // Persist draft immediately on section/answer/play changes
+  useEffect(() => {
+    if (!latestDraftPayloadRef.current) return;
+    const saved = saveMockExamDraft(latestDraftPayloadRef.current);
+    if (saved) setSavedDraft(saved);
+  }, [stage, sec1Ans, sec2Ans, sec3Ans, sec3Plays, sec1Items, sec2Items, sec3Items]);
+
+  // Persist countdown every 5 seconds & on page hide/unload
+  useEffect(() => {
+    if (!isActiveStage) return;
+    if (secondsLeft > 0 && secondsLeft % 5 === 0 && latestDraftPayloadRef.current) {
+      saveMockExamDraft(latestDraftPayloadRef.current);
+    }
+  }, [isActiveStage, secondsLeft]);
+
+  useEffect(() => {
+    if (!isActiveStage) return;
+    const flushDraft = () => {
+      if (latestDraftPayloadRef.current) {
+        saveMockExamDraft(latestDraftPayloadRef.current);
+      }
+    };
+    window.addEventListener('beforeunload', flushDraft);
+    window.addEventListener('pagehide', flushDraft);
+    return () => {
+      window.removeEventListener('beforeunload', flushDraft);
+      window.removeEventListener('pagehide', flushDraft);
+    };
+  }, [isActiveStage]);
 
   const activeTimers = SECTION_TIMERS_BY_SCALE[examScale];
 
+  const resumeFromDraft = (draft: MockExamDraft) => {
+    const diagById = new Map(DIAGNOSTIC_BANK.map((q) => [q.id, q]));
+    const dokkaiById = new Map(DOKKAI_PASSAGES.map((p) => [p.id, p]));
+    const listenById = new Map(LISTENING_QUESTIONS.map((l) => [l.id, l]));
+
+    const s1: ShuffledDiag[] = draft.sec1Ids
+      .map((id) => diagById.get(id))
+      .filter((q): q is DiagnosticQuestion => Boolean(q))
+      .map((q, i) => ({
+        ...q,
+        shuffled: shuffleOptions(q.opts, q.a, `mock_s1_${draft.seed}_${i}`),
+      }));
+
+    const s2: ShuffledDokkai[] = draft.sec2PassageIds
+      .map((id) => dokkaiById.get(id))
+      .filter((p): p is DokkaiPassage => Boolean(p))
+      .map((passage, pIdx) => ({
+        passage,
+        qs: passage.qs.map((q, qIdx) => ({
+          ...q,
+          shuffled: shuffleOptions(q.opts, q.a, `mock_s2_${draft.seed}_${pIdx}_${qIdx}`),
+        })),
+      }));
+
+    const s3: ShuffledListening[] = draft.sec3Ids
+      .map((id) => listenById.get(id))
+      .filter((l): l is ListeningQuestion => Boolean(l))
+      .map((item, i) => ({
+        ...item,
+        shuffled: shuffleOptions(item.opts, item.a, `mock_s3_${draft.seed}_${i}`),
+      }));
+
+    if (s1.length === 0 || s2.length === 0) {
+      clearMockExamDraft();
+      setSavedDraft(null);
+      return;
+    }
+
+    setExamScale(draft.examScale);
+    setExamMode(draft.examMode);
+    setSeed(draft.seed);
+    setSec1Items(s1);
+    setSec2Items(s2);
+    setSec3Items(s3);
+    setSec1Ans(draft.sec1Ans);
+    setSec2Ans(draft.sec2Ans);
+    setSec3Ans(draft.sec3Ans);
+    setSec3Plays(draft.sec3Plays);
+    setStartedAt(draft.startedAt);
+    setSecondsLeft(Math.max(10, draft.secondsLeft));
+    setResultSummary(null);
+    setStage(draft.stage);
+  };
+
+  const discardDraft = () => {
+    clearMockExamDraft();
+    setSavedDraft(null);
+  };
+
   const startExam = () => {
-    const seed = Date.now();
+    clearMockExamDraft();
+    setSavedDraft(null);
+    const nextSeed = Date.now();
     const isFullLength = examScale === 'full_length';
     const langCount = isFullLength ? 40 : 15;
     const n2Lang = shuffleArray(
@@ -90,7 +242,7 @@ export function MockExamView({
     ).slice(0, langCount);
     const s1: ShuffledDiag[] = n2Lang.map((q, i) => ({
       ...q,
-      shuffled: shuffleOptions(q.opts, q.a, `mock_s1_${seed}_${i}`),
+      shuffled: shuffleOptions(q.opts, q.a, `mock_s1_${nextSeed}_${i}`),
     }));
 
     // Pick diverse Dokkai passages: 6 passages (>=10 qs) in Penuh mode, 3 passages in Mini mode
@@ -131,7 +283,7 @@ export function MockExamView({
       passage,
       qs: passage.qs.map((q, qIdx) => ({
         ...q,
-        shuffled: shuffleOptions(q.opts, q.a, `mock_s2_${seed}_${pIdx}_${qIdx}`),
+        shuffled: shuffleOptions(q.opts, q.a, `mock_s2_${nextSeed}_${pIdx}_${qIdx}`),
       })),
     }));
 
@@ -151,9 +303,10 @@ export function MockExamView({
         ];
     const s3: ShuffledListening[] = s3Pool.map((item, i) => ({
       ...item,
-      shuffled: shuffleOptions(item.opts, item.a, `mock_s3_${seed}_${i}`),
+      shuffled: shuffleOptions(item.opts, item.a, `mock_s3_${nextSeed}_${i}`),
     }));
 
+    setSeed(nextSeed);
     setSec1Items(s1);
     setSec2Items(s2);
     setSec3Items(s3);
@@ -179,6 +332,8 @@ export function MockExamView({
     cancelAudioRef.current?.();
     stopSpeaking();
     setPlayingId(null);
+    clearMockExamDraft();
+    setSavedDraft(null);
 
     const wrongIds: string[] = [];
     const mistakeInputs: MistakeInput[] = [];
@@ -288,15 +443,17 @@ export function MockExamView({
     onFinishMock(record, uniqueWrong);
   };
 
-  timerExpireHandlerRef.current = () => {
-    if (stage === 'sec1') startSection('sec2');
-    else if (stage === 'sec2') {
-      if (examMode === 'written') finishExam();
-      else startSection('sec3');
-    } else if (stage === 'sec3') {
-      finishExam();
-    }
-  };
+  useEffect(() => {
+    timerExpireHandlerRef.current = () => {
+      if (stage === 'sec1') startSection('sec2');
+      else if (stage === 'sec2') {
+        if (examMode === 'written') finishExam();
+        else startSection('sec3');
+      } else if (stage === 'sec3') {
+        finishExam();
+      }
+    };
+  });
 
   useEffect(() => {
     if (stage !== 'sec1' && stage !== 'sec2' && stage !== 'sec3') return;
@@ -363,6 +520,57 @@ export function MockExamView({
 
     return (
       <div className="mx-auto max-w-3xl space-y-4">
+        {savedDraft && (
+          <div
+            role="region"
+            aria-label="Lanjutkan ujian Mock Exam"
+            className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 shadow-2xs dark:border-amber-600/60 dark:bg-amber-950/50"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex items-center gap-1.5 text-sm font-bold text-amber-950 dark:text-amber-100">
+                  <RotateCcw className="h-4 w-4 text-amber-700 dark:text-amber-300" />
+                  <span>Lanjutkan ujian</span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                  Sesi Mock Exam ({savedDraft.examScale === 'full_length' ? 'Paket Penuh' : 'Paket Mini'} ·{' '}
+                  {savedDraft.examMode === 'full' ? '180 Poin' : '120 Poin'}) tersimpan pada{' '}
+                  <strong>
+                    {savedDraft.stage === 'sec1'
+                      ? 'Bagian 1 (言語知識)'
+                      : savedDraft.stage === 'sec2'
+                        ? 'Bagian 2 (読解)'
+                        : 'Bagian 3 (聴解)'}
+                  </strong>{' '}
+                  · Sisa waktu {formatTimer(savedDraft.secondsLeft)} ·{' '}
+                  {Object.keys(savedDraft.sec1Ans).length +
+                    Object.keys(savedDraft.sec2Ans).length +
+                    Object.keys(savedDraft.sec3Ans).length}{' '}
+                  jawaban terjawab.
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => resumeFromDraft(savedDraft)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Lanjutkan Ujian</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={discardDraft}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Hapus Draf</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs font-semibold tracking-wider text-sky-600 uppercase dark:text-sky-400">
             {isFullLength
@@ -744,12 +952,14 @@ export function MockExamView({
               <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 Soal {idx + 1} · {q.type}
               </div>
-              <p className="jp mt-1 text-sm font-bold text-slate-900 dark:text-white">{q.q}</p>
+              <Jp as="p" className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
+                <RubyText html={q.q} showFurigana={state.furigana.quiz} />
+              </Jp>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {q.shuffled.options.map((opt, oIdx) => {
                   const selected = sec1Ans[q.id] === oIdx;
                   return (
-                    <button
+                    <button lang="ja"
                       key={oIdx}
                       type="button"
                       onClick={() => setSec1Ans((a) => ({...a, [q.id]: oIdx}))}
@@ -759,7 +969,8 @@ export function MockExamView({
                           : 'border-slate-200 text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
                       }`}
                     >
-                      {String.fromCharCode(65 + oIdx)}. {opt}
+                      {String.fromCharCode(65 + oIdx)}.{' '}
+                      <RubyText html={opt} showFurigana={state.furigana.quiz} />
                     </button>
                   );
                 })}
@@ -780,9 +991,12 @@ export function MockExamView({
               <div className="text-xs font-bold text-sky-700 dark:text-sky-400">
                 Bacaan {bIdx + 1} · {block.passage.lv} ({block.passage.kind})
               </div>
-              <h3 className="jp mt-1 text-base font-bold text-slate-900 dark:text-white">
-                {block.passage.title}
-              </h3>
+              <Jp as="h3" className="mt-1 text-base font-bold text-slate-900 dark:text-white">
+                <RubyText
+                  html={block.passage.titleRuby || block.passage.title}
+                  showFurigana={state.furigana.dokkai}
+                />
+              </Jp>
 
               <div className="mt-3 space-y-2.5 text-sm leading-7 text-slate-800 dark:text-slate-200">
                 {block.passage.paras.map((p, i) => (
@@ -806,12 +1020,12 @@ export function MockExamView({
 
               {block.passage.infoTable && (
                 <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-                  <table className="jp w-full text-left text-xs">
+                  <table lang="ja" className="jp w-full text-left text-xs">
                     <thead className="bg-slate-100 dark:bg-slate-800">
                       <tr>
-                        {block.passage.infoTable.headers.map((h) => (
-                          <th key={h} className="px-2.5 py-1.5 font-bold">
-                            {h}
+                        {block.passage.infoTable.headers.map((h, hIdx) => (
+                          <th key={hIdx} className="px-2.5 py-1.5 font-bold">
+                            <RubyText html={h} showFurigana={state.furigana.dokkai} />
                           </th>
                         ))}
                       </tr>
@@ -821,7 +1035,7 @@ export function MockExamView({
                         <tr key={ri}>
                           {r.map((c, ci) => (
                             <td key={ci} className="px-2.5 py-1.5">
-                              {c}
+                              <RubyText html={c} showFurigana={state.furigana.dokkai} />
                             </td>
                           ))}
                         </tr>
@@ -836,14 +1050,14 @@ export function MockExamView({
                   const key = `${block.passage.id}_${qIdx}`;
                   return (
                     <div key={key} className="space-y-2">
-                      <p className="jp text-xs font-bold text-slate-900 dark:text-white">
+                      <Jp as="p" className="text-xs font-bold text-slate-900 dark:text-white">
                         問{qIdx + 1}. <RubyText html={q.q} showFurigana={state.furigana.dokkai} />
-                      </p>
+                      </Jp>
                       <div className="space-y-1.5">
                         {q.shuffled.options.map((opt, oIdx) => {
                           const selected = sec2Ans[key] === oIdx;
                           return (
-                            <button
+                            <button lang="ja"
                               key={oIdx}
                               type="button"
                               onClick={() => setSec2Ans((a) => ({...a, [key]: oIdx}))}
@@ -921,14 +1135,18 @@ export function MockExamView({
                   </button>
                 </div>
 
-                <p className="jp mt-2 text-xs text-slate-600 dark:text-slate-400">{item.situation}</p>
-                <p className="jp mt-1.5 text-sm font-bold text-slate-900 dark:text-white">{item.q}</p>
+                <Jp as="p" className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+                  <RubyText html={item.situation} showFurigana={state.furigana.quiz} />
+                </Jp>
+                <Jp as="p" className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">
+                  <RubyText html={item.q} showFurigana={state.furigana.quiz} />
+                </Jp>
 
                 <div className="mt-3 space-y-1.5">
                   {item.shuffled.options.map((opt, oIdx) => {
                     const selected = sec3Ans[item.id] === oIdx;
                     return (
-                      <button
+                      <button lang="ja"
                         key={oIdx}
                         type="button"
                         onClick={() => setSec3Ans((a) => ({...a, [item.id]: oIdx}))}
@@ -938,7 +1156,8 @@ export function MockExamView({
                             : 'border-slate-200 text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200'
                         }`}
                       >
-                        {String.fromCharCode(65 + oIdx)}. {opt}
+                        {String.fromCharCode(65 + oIdx)}.{' '}
+                        <RubyText html={opt} showFurigana={state.furigana.quiz} />
                       </button>
                     );
                   })}

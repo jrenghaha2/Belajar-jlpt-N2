@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -27,7 +27,7 @@ import type {User as FirebaseUser} from 'firebase/auth';
 import type {AppState, MainTab, UserProfile} from '../types';
 import type {ToastMessage} from '../hooks/useToast';
 import type {CloudSyncStatus} from '../hooks/useFirebaseSync';
-import {DOKKAI_PASSAGES, KANJI_VOCAB, KOTOBA_LIST, ONOMATOPOEIA_LIST} from '../data';
+import {CURRICULUM_COUNTS} from '../data/curriculumMeta';
 import {sanitizeRubyHtml} from '../utils/ruby';
 import {formatSyncError} from '../utils/cloudSync';
 
@@ -318,12 +318,12 @@ export function FuriganaModal({
     {
       key: 'examples',
       label: 'Pola Bunpou & Contoh Kalimat',
-      desc: `Furigana pada pola Bunpou, ${KANJI_VOCAB.length} Kanji, ${KOTOBA_LIST.length} Kotoba & ${ONOMATOPOEIA_LIST.length} Onomatope`,
+      desc: `Furigana pada pola Bunpou, ${CURRICULUM_COUNTS.kanjiVocab} Kanji, ${CURRICULUM_COUNTS.kotoba} Kotoba & ${CURRICULUM_COUNTS.onomatopoeia} Onomatope`,
     },
     {
       key: 'dokkai',
       label: 'Bacaan Dokkai',
-      desc: `Furigana pada ${DOKKAI_PASSAGES.length} teks bacaan N2`,
+      desc: `Furigana pada ${CURRICULUM_COUNTS.dokkaiPassages} teks bacaan N2`,
     },
     {key: 'quiz', label: 'Kuis & Pembahasan', desc: 'Bantuan bacaan pada soal kuis & pembahasan'},
   ];
@@ -352,21 +352,24 @@ export function FuriganaModal({
 
         <div className="mt-4 space-y-3">
           {rows.map((r) => (
-            <label
+            <div
               key={r.key}
-              className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
+              className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
             >
-              <div>
-                <div className="text-sm font-semibold text-slate-900 dark:text-white">{r.label}</div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">{r.desc}</div>
-              </div>
+              <label htmlFor={`furi-${r.key}`} className="flex-1 cursor-pointer">
+                <span className="block text-sm font-semibold text-slate-900 dark:text-white">
+                  {r.label}
+                </span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">{r.desc}</span>
+              </label>
               <input
+                id={`furi-${r.key}`}
                 type="checkbox"
                 checked={furigana[r.key]}
                 onChange={(e) => onUpdate({[r.key]: e.target.checked})}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                className="mt-0.5 h-4 w-4 cursor-pointer rounded border-slate-300 text-sky-600 focus:ring-sky-500"
               />
-            </label>
+            </div>
           ))}
         </div>
 
@@ -672,17 +675,53 @@ export function ProfileModal({
   onSignOut: () => void;
   onSyncNow: () => void;
 }) {
+  if (!open) return null;
+
+  return (
+    <ProfileModalContent
+      key={`${profile.displayName}|${profile.avatarColor}`}
+      onClose={onClose}
+      profile={profile}
+      onSave={onSave}
+      firebaseUser={firebaseUser}
+      authReady={authReady}
+      syncStatus={syncStatus}
+      lastSyncedAt={lastSyncedAt}
+      syncError={syncError}
+      onSignInGoogle={onSignInGoogle}
+      onSignOut={onSignOut}
+      onSyncNow={onSyncNow}
+    />
+  );
+}
+
+function ProfileModalContent({
+  onClose,
+  profile,
+  onSave,
+  firebaseUser,
+  authReady,
+  syncStatus,
+  lastSyncedAt,
+  syncError,
+  onSignInGoogle,
+  onSignOut,
+  onSyncNow,
+}: {
+  onClose: () => void;
+  profile: UserProfile;
+  onSave: (patch: Partial<UserProfile>) => void;
+  firebaseUser: FirebaseUser | null;
+  authReady: boolean;
+  syncStatus: CloudSyncStatus;
+  lastSyncedAt: string | null;
+  syncError: string | null;
+  onSignInGoogle: () => void;
+  onSignOut: () => void;
+  onSyncNow: () => void;
+}) {
   const [name, setName] = useState(profile.displayName);
   const [color, setColor] = useState(profile.avatarColor);
-
-  useEffect(() => {
-    if (open) {
-      setName(profile.displayName);
-      setColor(profile.avatarColor);
-    }
-  }, [open, profile.displayName, profile.avatarColor]);
-
-  if (!open) return null;
 
   const initial = (name || 'N').trim().charAt(0).toUpperCase() || 'N';
   const formattedSyncTime = lastSyncedAt

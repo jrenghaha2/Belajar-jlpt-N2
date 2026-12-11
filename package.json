@@ -8,35 +8,49 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && eslint src && eslint firestore.rules",
     "lint:rules": "eslint firestore.rules",
-    "test": "tsx --test src/firebase.test.ts src/utils/srs.test.ts src/utils/jlptScoring.test.ts src/utils/syncMerge.test.ts src/utils/storage.test.ts src/utils/cloudSync.test.ts src/data/dataIntegrity.test.ts firestore.rules.test.ts",
+    "test": "tsx --test src/firebase.test.ts src/utils/srs.test.ts src/utils/jlptScoring.test.ts src/utils/syncMerge.test.ts src/utils/storage.test.ts src/utils/cloudSync.test.ts src/utils/examDraft.test.ts src/data/dataIntegrity.test.ts firestore.rules.test.ts",
+    "test:ui": "vitest run",
+    "test:e2e": "bash tests/e2e/offline.e2e.sh",
     "test:emulator": "tsx --test tests/firestore.emulator.test.ts",
+    "furigana:fix": "tsx scripts/furigana-fix.ts",
+    "furigana:verify": "tsx scripts/verify-furigana-unidic.ts",
     "generate:audio": "tsx scripts/generate-listening-audio.ts",
     "fetch:kanjivg": "tsx scripts/fetch-kanjivg.ts"
   },
   "dependencies": {
-    "@firebase/eslint-plugin-security-rules": "^0.0.2",
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
-    "eslint": "^10.16.0",
     "firebase": "^13.4.0",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "vite": "^8.3.0"
+    "react-dom": "^19.0.1"
   },
   "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@tailwindcss/vite": "^4.3.3",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.0",
-    "kuromoji": "^0.1.2",
+    "eslint": "^10.16.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "jsdom": "^31.1.0",
     "lindera-wasm-unidic-nodejs": "^2.3.4",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "vite-plugin-pwa": "^2.0.0"
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.3.0",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@grpc/grpc-js": ">=1.12.6"
   }
 }

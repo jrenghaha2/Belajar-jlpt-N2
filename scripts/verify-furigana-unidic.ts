@@ -1,9 +1,10 @@
 /**
- * Bagian 5: Independent sentence-level verification & fix using Lindera + UniDic.
+ * Independent sentence-level verification & fix using Lindera + UniDic.
  * - Compares ruby-derived sentence readings against Lindera/UniDic (independent Rust/WASM
  *   tokenizer + NINJAL UniDic dictionary, separate from kuromoji IPAdic).
- * - Adjudicates every diff + systematic pattern audit (不足, 〜者, 〜方, 〜場, 〜間, 〜中, 〜日).
- * - Applies all 46 verified reading corrections idempotently (preserving stripRubyHtml).
+ * - Computes exact per-row differing segments (never generic placeholder text).
+ * - Verifies every planned fix against actual data (throws if neither old nor new form exists,
+ *   and marks 'sudah_diperbaiki' ONLY when actual data contains the corrected form and not the old form).
  * - Writes reports/furigana-verification.csv with columns:
  *   id,field,kalimat,bacaan_ruby,bacaan_analyzer2,segmen_berbeda,keputusan,bacaan_final
  */
@@ -65,20 +66,83 @@ function toPhonetic(s: string): string {
     .replace(/[0-9０-９,、。・「」『』（）()〜～\s！？!?：:…%％]/g, '');
 }
 
-function findDiffSegment(r1: string, r2: string): string {
-  const p1 = toPhonetic(r1);
-  const p2 = toPhonetic(r2);
-  let start = 0;
-  while (start < p1.length && start < p2.length && p1[start] === p2[start]) start++;
-  let end1 = p1.length;
-  let end2 = p2.length;
-  while (end1 > start && end2 > start && p1[end1 - 1] === p2[end2 - 1]) {
-    end1--;
-    end2--;
+/**
+ * Aligns ruby chunks against UniDic tokens along the shared plain text so each
+ * differing word/span is isolated precisely (never a whole paragraph slice).
+ */
+function findTokenDiffSegments(html: string, plain: string): string {
+  const tokens = tokenizer.tokenize(plain);
+  interface Span {
+    start: number;
+    end: number;
+    surface: string;
+    reading: string;
   }
-  const s1 = p1.slice(Math.max(0, start - 2), Math.min(p1.length, end1 + 2));
-  const s2 = p2.slice(Math.max(0, start - 2), Math.min(p2.length, end2 + 2));
-  return `${s1} vs ${s2}`;
+
+  // Build ruby spans with plain-text offsets
+  const rubySpans: Span[] = [];
+  let p = 0;
+  let i = 0;
+  while (i < html.length) {
+    if (html.startsWith('<ruby>', i)) {
+      const close = html.indexOf('</ruby>', i);
+      const chunk = html.slice(i, close + 7);
+      const m = chunk.match(/^<ruby>([^<]+)<rt>([^<]+)<\/rt><\/ruby>$/);
+      if (m) {
+        rubySpans.push({start: p, end: p + m[1].length, surface: m[1], reading: m[2]});
+        p += m[1].length;
+      }
+      i = close + 7;
+    } else {
+      rubySpans.push({start: p, end: p + 1, surface: html[i], reading: html[i]});
+      p += 1;
+      i += 1;
+    }
+  }
+
+  // Build UniDic spans with plain-text offsets
+  const uniSpans: Span[] = [];
+  let up = 0;
+  for (const t of tokens) {
+    const pron = /[\u4e00-\u9faf\u3005]/.test(t.surface) && t.details?.[9] && t.details[9] !== '*'
+      ? kataToHira(t.details[9])
+      : t.surface;
+    uniSpans.push({start: up, end: up + t.surface.length, surface: t.surface, reading: pron});
+    up += t.surface.length;
+  }
+
+  // Merge into minimal aligned segments where start/end boundaries coincide
+  const diffs: string[] = [];
+  let ri = 0;
+  let ui = 0;
+  while (ri < rubySpans.length && ui < uniSpans.length) {
+    let rEnd = rubySpans[ri].end;
+    let uEnd = uniSpans[ui].end;
+    let rSurf = rubySpans[ri].surface;
+    let rRead = rubySpans[ri].reading;
+    let uRead = uniSpans[ui].reading;
+    ri++;
+    ui++;
+    while (rEnd !== uEnd) {
+      if (rEnd < uEnd && ri < rubySpans.length) {
+        rEnd = rubySpans[ri].end;
+        rSurf += rubySpans[ri].surface;
+        rRead += rubySpans[ri].reading;
+        ri++;
+      } else if (uEnd < rEnd && ui < uniSpans.length) {
+        uEnd = uniSpans[ui].end;
+        uRead += uniSpans[ui].reading;
+        ui++;
+      } else {
+        break;
+      }
+    }
+    if (toPhonetic(rRead) !== toPhonetic(uRead)) {
+      diffs.push(`${rSurf}(${rRead} vs ${uRead})`);
+    }
+  }
+
+  return diffs.join('; ');
 }
 
 interface VerifiedFix {
@@ -87,7 +151,7 @@ interface VerifiedFix {
   reason: string;
 }
 
-// Verified genuine reading errors (44 entries, 46 corrections)
+// Verified genuine reading errors (47 entries, 51 individual corrections)
 const VERIFIED_FIXES: Record<string, VerifiedFix[]> = {
   // KANJI_VOCAB (26 entries)
   'k10:exRuby': [{from: '<ruby>検討<rt>けんとう</rt></ruby><ruby>中<rt>なか</rt></ruby>', to: '<ruby>検討中<rt>けんとうちゅう</rt></ruby>', reason: 'Sufiks aksi berlangsung 〜中 dibaca ちゅう, bukan なか'}],
@@ -127,15 +191,20 @@ const VERIFIED_FIXES: Record<string, VerifiedFix[]> = {
   'w74:ex2Ruby': [{from: '<ruby>話<rt>はなし</rt></ruby>す', to: '<ruby>話<rt>はな</rt></ruby>す', reason: '話す dibaca はなす (okurigana し ganda)'}],
   'w98:ex2Ruby': [{from: '<ruby>話<rt>はなし</rt></ruby>すな', to: '<ruby>話<rt>はな</rt></ruby>すな', reason: '話すな dibaca はなすな (okurigana し ganda)'}],
   'w177:exRuby': [{from: '<ruby>川<rt>がわ</rt></ruby>の', to: '<ruby>川<rt>かわ</rt></ruby>の', reason: '川 berdiri sendiri dibaca かわ, bukan がわ'}],
-  'w258:exRuby': [{from: '<ruby>品揃<rt>しなそろ</rt></ruby>え', to: '<ruby>品揃<rt>しなぞろ</rt></ruby>え', reason: '品揃え mengalami rendaku: しなぞろえ'}],
+  'w258:exRuby': [{from: '<ruby>品<rt>しな</rt></ruby><ruby>揃<rt>そろ</rt></ruby>え', to: '<ruby>品<rt>しな</rt></ruby><ruby>揃<rt>ぞろ</rt></ruby>え', reason: '品揃え mengalami rendaku: しなぞろえ'}],
   'w289:exRuby': [{from: '<ruby>降<rt>お</rt></ruby>りそうだ', to: '<ruby>降<rt>ふ</rt></ruby>りそうだ', reason: '雨が降る dibaca ふる, bukan おりる'}],
 
   // BUNPOU_LIST (1 entry)
   'p112:ex': [{from: '<ruby>大<rt>おお</rt></ruby>した', to: '<ruby>大<rt>たい</rt></ruby>した', reason: '大した怪我ではない dibaca たいした, bukan おおした'}],
 
-  // DOKKAI_PASSAGES (8 entries, 9 fixes)
+  // DOKKAI_PASSAGES (11 entries, 15 fixes)
   'r7:paras[0]': [{from: '<ruby>今週中<rt>こんしゅうちゅう</rt></ruby>', to: '<ruby>今週中<rt>こんしゅうじゅう</rt></ruby>', reason: 'Batas rentang waktu 今週中 dibaca こんしゅうじゅう'}],
+  'r9:paras[0]': [
+    {from: '3<ruby>日以内<rt>みっかいない</rt></ruby>', to: '<ruby>3日以内<rt>みっかいない</rt></ruby>', reason: 'Angka 3 masuk ruby agar tidak terbaca ganda 3みっかいない'},
+    {from: '4<ruby>日目<rt>よっかめ</rt></ruby>', to: '<ruby>4日目<rt>よっかめ</rt></ruby>', reason: 'Angka 4 masuk ruby agar tidak terbaca ganda 4よっかめ'},
+  ],
   'r11:paras[0]': [{from: '24<ruby>日<rt>にち</rt></ruby>', to: '<ruby>24日<rt>にじゅうよっか</rt></ruby>', reason: 'Tanggal 24 dibaca にじゅうよっか, bukan にじゅうよんにち'}],
+  'r14:paras[1]': [{from: '3<ruby>日後<rt>にちご</rt></ruby>', to: '<ruby>3日後<rt>みっかご</rt></ruby>', reason: '3日後 dibaca みっかご, bukan 3にちご'}],
   'r15:paras[0]': [{from: '<ruby>緑化<rt>りょくか</rt></ruby>', to: '<ruby>緑化<rt>りょっか</rt></ruby>', reason: '都市緑化 dibaca りょっか (sokuon baku)'}],
   'r20:paras[3]': [{from: '<ruby>区分<rt>くぶん</rt></ruby>け', to: '<ruby>区分<rt>くわ</rt></ruby>け', reason: '区分け dibaca くわけ, bukan くぶんけ'}],
   'r20:paras[4]': [{from: '<ruby>集<rt>あつ</rt></ruby>える', to: '<ruby>集<rt>つど</rt></ruby>える', reason: '集える (potensial 集う) dibaca つどえる, bukan あつえる'}],
@@ -144,6 +213,10 @@ const VERIFIED_FIXES: Record<string, VerifiedFix[]> = {
     {from: '15<ruby>分<rt>ぷん</rt></ruby>', to: '15<ruby>分<rt>ふん</rt></ruby>', reason: '15分 dibaca じゅうごふん, bukan ぷん'},
   ],
   'r28:paras[0]': [{from: '20<ruby>日<rt>にち</rt></ruby>', to: '<ruby>20日<rt>はつか</rt></ruby>', reason: 'Tanggal 20 dibaca はつか, bukan にじゅうにち'}],
+  'r30:paras[0]': [
+    {from: '5<ruby>日前<rt>いつかまえ</rt></ruby>', to: '<ruby>5日前<rt>いつかまえ</rt></ruby>', reason: 'Angka 5 masuk ruby agar tidak terbaca ganda 5いつかまえ'},
+    {from: '1<ruby>人<rt>ひとり</rt></ruby>', to: '<ruby>1人<rt>ひとり</rt></ruby>', reason: 'Angka 1 masuk ruby agar tidak terbaca ganda 1ひとり'},
+  ],
   'r34:paras[0]': [{from: '<ruby>新<rt>あたら</rt></ruby>たな', to: '<ruby>新<rt>あら</rt></ruby>たな', reason: '新たな dibaca あらたな, bukan あたらたな'}],
 
   // LISTENING_QUESTIONS (1 entry)
@@ -154,25 +227,35 @@ function csvEscape(s: string): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-function applyFixesToString(key: string, value: string): {next: string; applied: number} {
+function applyFixesToString(
+  key: string,
+  value: string
+): {next: string; applied: number; alreadyVerified: boolean} {
   const fixes = VERIFIED_FIXES[key];
-  if (!fixes) return {next: value, applied: 0};
+  if (!fixes) return {next: value, applied: 0, alreadyVerified: false};
   let next = value;
   let applied = 0;
+  let allAlreadyPresent = true;
   for (const f of fixes) {
     if (stripRubyHtml(f.from) !== stripRubyHtml(f.to)) {
       throw new Error(`Plain text changed in VERIFIED_FIXES[${key}]: ${f.from} -> ${f.to}`);
     }
-    if (next.includes(f.to) && !next.includes(f.from)) continue;
     if (next.includes(f.from)) {
       next = next.replace(f.from, f.to);
       applied += 1;
+      allAlreadyPresent = false;
+    } else if (next.includes(f.to)) {
+      // Verified: corrected snippet is present and wrong snippet is absent
+    } else {
+      throw new Error(
+        `VERIFIED_FIXES[${key}] did not match data! Neither from="${f.from}" nor to="${f.to}" found in "${value}"`
+      );
     }
   }
   if (stripRubyHtml(value) !== stripRubyHtml(next)) {
     throw new Error(`Plain text diverged on ${key}`);
   }
-  return {next, applied};
+  return {next, applied, alreadyVerified: applied === 0 && allAlreadyPresent};
 }
 
 function patchJsonFile(relPath: string, fields: string[]): number {
@@ -250,19 +333,20 @@ function main() {
     ),
   ];
 
-  // Collect all pre-fix diffs + systematic audit entries for CSV
   const verificationRows: string[] = [
     'id,field,kalimat,bacaan_ruby,bacaan_analyzer2,segmen_berbeda,keputusan,bacaan_final',
   ];
   let totalDiffs = 0;
   let totalWrong = 0;
+  let totalVerifiedFixed = 0;
 
   for (const it of all) {
     const key = `${it.id}:${it.field}`;
     const plain = stripRubyHtml(it.html);
     const r1 = rubyToReading(it.html);
     const r2 = unidicToReading(plain);
-    const hasPhoneticDiff = toPhonetic(r1) !== toPhonetic(r2);
+    const tokenDiff = findTokenDiffSegments(it.html, plain);
+    const hasPhoneticDiff = toPhonetic(r1) !== toPhonetic(r2) && tokenDiff.length > 0;
     const fixRules = VERIFIED_FIXES[key];
 
     if (!hasPhoneticDiff && !fixRules) continue;
@@ -270,19 +354,31 @@ function main() {
 
     let finalHtml = it.html;
     let keputusan = 'pertahankan_ruby (variasi kamus UniDic: にっぽん/わたくし/あす/なん/non-rendaku)';
+    const segParts: string[] = [];
+
     if (fixRules) {
+      // Throws if data does not genuinely contain either f.from or f.to
       const res = applyFixesToString(key, it.html);
       finalHtml = res.next;
+      const fixDiffSummary = fixRules
+        .map((f) => `${stripRubyHtml(f.to)}(${rubyToReading(f.from)} → ${rubyToReading(f.to)})`)
+        .join('; ');
+      segParts.push(fixDiffSummary);
       if (res.applied > 0) {
         totalWrong += 1;
         keputusan = `perbaiki (${fixRules.map((f) => f.reason).join('; ')})`;
-      } else {
+      } else if (res.alreadyVerified) {
+        totalVerifiedFixed += 1;
         keputusan = `sudah_diperbaiki (${fixRules.map((f) => f.reason).join('; ')})`;
       }
     }
 
+    if (hasPhoneticDiff && tokenDiff) {
+      segParts.push(tokenDiff);
+    }
+
     const rFinal = rubyToReading(finalHtml);
-    const seg = hasPhoneticDiff ? findDiffSegment(r1, r2) : 'audit-sistematis: こんしゅうちゅう vs こんしゅうじゅう';
+    const seg = segParts.join(' | ');
     verificationRows.push(
       [it.id, it.field, plain, r1, r2, seg, keputusan, rFinal].map(csvEscape).join(',')
     );
@@ -295,24 +391,26 @@ function main() {
   const c4 = patchTsByReplacement('src/data/bunpouExtra.ts', ['p112:ex']);
   const c5 = patchTsByReplacement('src/data/dokkai.ts', [
     'r7:paras[0]',
+    'r9:paras[0]',
     'r11:paras[0]',
+    'r14:paras[1]',
     'r15:paras[0]',
     'r20:paras[3]',
     'r20:paras[4]',
     'r21:paras[3]',
     'r28:paras[0]',
+    'r30:paras[0]',
     'r34:paras[0]',
   ]);
   const c6 = patchTsByReplacement('src/data/listening.ts', ['ls_k3:lines[3].ruby']);
   const totalFixed = c1 + c2 + c3 + c4 + c5 + c6;
 
   const reportPath = path.resolve(process.cwd(), 'reports/furigana-verification.csv');
-  if (totalFixed > 0 || !fs.existsSync(reportPath)) {
-    fs.writeFileSync(reportPath, verificationRows.join('\n') + '\n', 'utf8');
-  }
+  fs.mkdirSync(path.dirname(reportPath), {recursive: true});
+  fs.writeFileSync(reportPath, verificationRows.join('\n') + '\n', 'utf8');
 
   console.log(
-    `Verified ${all.length} sentences | diffs=${totalDiffs} | wrongSentencesFixed=${totalWrong} | individualFixesApplied=${totalFixed} (kvJson=${c1}, ktJson=${c2}, ktExtra=${c3}, bpExtra=${c4}, dokkai=${c5}, listening=${c6})`
+    `Verified ${all.length} sentences | reportRows=${totalDiffs} | newlyFixed=${totalWrong} | verifiedAlreadyFixed=${totalVerifiedFixed} | individualFixesApplied=${totalFixed}`
   );
 }
 

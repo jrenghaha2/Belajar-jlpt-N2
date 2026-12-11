@@ -15,7 +15,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: base,
@@ -49,12 +49,26 @@ export default defineConfig(() => {
         },
         workbox: {
           cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
+          clientsClaim: false,
+          skipWaiting: false,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-          globIgnores: ['**/assets/aistudio/**', '**/audio/listening/**'],
+          globIgnores: [
+            '**/assets/aistudio/**',
+            '**/audio/listening/**',
+            '**/src/assets/**',
+            '**/japan_sakura_*.webp',
+          ],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/japan_sakura_.*\.webp$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'n2jago-backdrop-images-v1',
+                cacheableResponse: {statuses: [0, 200]},
+                expiration: {maxEntries: 6, maxAgeSeconds: 60 * 60 * 24 * 365},
+              },
+            },
             {
               urlPattern: /\/audio\/listening\/.*\.mp3$/i,
               handler: 'CacheFirst',
@@ -101,8 +115,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -111,6 +125,11 @@ export default defineConfig(() => {
       },
     ],
     build: {
+      modulePreload: {
+        resolveDependencies(_filename, deps) {
+          return deps.filter((dep) => !dep.includes('data-') && !dep.includes('firebase-vendor'));
+        },
+      },
       rollupOptions: {
         output: {
           manualChunks(id) {
@@ -119,11 +138,24 @@ export default defineConfig(() => {
               if (id.includes('react') || id.includes('scheduler')) return 'react-vendor';
               if (id.includes('lucide-react')) return 'icons-vendor';
             }
-            if (id.includes('kanjiStrokePaths.json')) return 'data-kanjivg';
+            if (id.includes('kanjiStrokePaths.json') || id.includes('/src/data/kanjiChars')) return 'data-kanjivg';
             if (id.includes('/src/data/dokkai')) return 'data-reading';
             if (id.includes('/src/data/listening')) return 'data-listening';
-            if (id.includes('/src/data/kotoba') || id.includes('/src/data/kanjiVocab')) return 'data-vocab';
-            if (id.includes('/src/data/n2ExamDrills') || id.includes('/src/data/diagnostic') || id.includes('/src/data/practiceOrig')) {
+            if (
+              id.includes('/src/data/vocab') ||
+              id.includes('/src/data/kotoba') ||
+              id.includes('/src/data/kanjiVocab') ||
+              id.includes('/src/data/collocationsRubyData')
+            ) {
+              return 'data-vocab';
+            }
+            if (id.includes('/src/data/bunpou') || id.includes('/src/data/kontras')) return 'data-bunpou';
+            if (id.includes('/src/data/onomatopoeia') || id.includes('/src/data/n2Traps')) return 'data-extra';
+            if (
+              id.includes('/src/data/n2ExamDrills') ||
+              id.includes('/src/data/diagnostic') ||
+              id.includes('/src/data/practice')
+            ) {
               return 'data-drills';
             }
             return undefined;
@@ -133,7 +165,7 @@ export default defineConfig(() => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

@@ -1,12 +1,13 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {CheckCircle2, Clock, Highlighter, Pause, Play, RotateCcw, Volume2, VolumeX} from 'lucide-react';
-import {DOKKAI_PASSAGES} from '../data';
+import {DOKKAI_PASSAGES} from '../data/dokkai';
 import type {AppState, DokkaiCategory} from '../types';
 import {getDokkaiTargetSeconds, splitRubySentences} from '../utils/dokkaiHighlight';
 import type {MistakeInput} from '../utils/mistakes';
 import {shuffleOptions} from '../utils/shuffle';
 import {speakJapanese, stopSpeaking} from '../utils/tts';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 const CATEGORIES: {id: 'ALL' | DokkaiCategory; label: string}[] = [
   {id: 'ALL', label: `Semua (${DOKKAI_PASSAGES.length})`},
@@ -246,9 +247,13 @@ export function DokkaiView({
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="jp truncate text-xs font-bold text-slate-900 dark:text-white">
-                      {idx + 1}. {p.title}
-                    </div>
+                    <Jp as="div" className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                      {idx + 1}.{' '}
+                      <RubyText
+                        html={p.titleRuby || p.title}
+                        showFurigana={state.furigana.dokkai}
+                      />
+                    </Jp>
                     <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                       {p.lv} · {p.kind} · {p.qs.length} soal
                     </div>
@@ -272,7 +277,7 @@ export function DokkaiView({
                   {passage.titleRuby ? (
                     <RubyText html={passage.titleRuby} showFurigana={state.furigana.dokkai} />
                   ) : (
-                    <span className="jp">{passage.title}</span>
+                    <Jp>{passage.title}</Jp>
                   )}
                 </h2>
               </div>
@@ -422,12 +427,12 @@ export function DokkaiView({
             {/* Structured Table for Pencarian Informasi (情報検索) */}
             {passage.infoTable && (
               <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-                <table className="jp w-full border-collapse text-left text-xs">
+                <table lang="ja" className="jp w-full border-collapse text-left text-xs">
                   <thead className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                     <tr>
-                      {passage.infoTable.headers.map((h) => (
-                        <th key={h} className="border-b border-slate-200 px-3 py-2 font-bold dark:border-slate-700">
-                          {h}
+                      {passage.infoTable.headers.map((h, hIdx) => (
+                        <th key={hIdx} className="border-b border-slate-200 px-3 py-2 font-bold dark:border-slate-700">
+                          <RubyText html={h} showFurigana={state.furigana.dokkai} />
                         </th>
                       ))}
                     </tr>
@@ -437,7 +442,7 @@ export function DokkaiView({
                       <tr key={rIdx} className="bg-white dark:bg-slate-900">
                         {row.map((cell, cIdx) => (
                           <td key={cIdx} className="px-3 py-2 text-slate-800 dark:text-slate-200">
-                            {cell}
+                            <RubyText html={cell} showFurigana={state.furigana.dokkai} />
                           </td>
                         ))}
                       </tr>
@@ -478,9 +483,9 @@ export function DokkaiView({
                         {QUESTION_TYPE_LABEL[q.type] || q.type}
                       </span>
                     </div>
-                    <p className="jp text-sm font-semibold text-slate-900 dark:text-white">
+                    <Jp as="p" className="text-sm font-semibold text-slate-900 dark:text-white">
                       問{qIdx + 1}. <RubyText html={q.q} showFurigana={state.furigana.dokkai} />
-                    </p>
+                    </Jp>
                     <div className="mt-3 space-y-2">
                       {q.shuffled.options.map((opt, optIdx) => {
                         const isCorrect = optIdx === q.shuffled.correctIndex;
@@ -496,7 +501,7 @@ export function DokkaiView({
                               'border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-500/15 dark:text-rose-200';
                         }
                         return (
-                          <button
+                          <button lang="ja"
                             key={optIdx}
                             type="button"
                             disabled={revealed}
@@ -514,7 +519,7 @@ export function DokkaiView({
                     {revealed && (
                       <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
                         <strong className="text-slate-900 dark:text-white">Pembahasan: </strong>
-                        {q.d}
+                        <RubyText html={q.d} showFurigana={state.furigana.dokkai} />
                       </div>
                     )}
                   </div>

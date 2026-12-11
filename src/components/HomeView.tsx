@@ -18,21 +18,7 @@ import {
   Timer,
 } from 'lucide-react';
 import type {AppState, ExamGoal, LearnSubTab, MainTab, PracticeSubTab} from '../types';
-import {
-  BUNPOU_LIST,
-  COMPOUND_VERBS,
-  CONFUSABLE_KANJI,
-  DOKKAI_PASSAGES,
-  KANJI_CHARS,
-  KANJI_VOCAB,
-  KONTRAS_GROUPS,
-  KOTOBA_LIST,
-  N2_CLOZE_PASSAGES,
-  N2_GOKEISEI_LIST,
-  N2_PARAPHRASE_LIST,
-  N2_USAGE_LIST,
-  ONOMATOPOEIA_LIST,
-} from '../data';
+import {ALL_STUDY_IDS, CURRICULUM_COUNTS} from '../data/curriculumMeta';
 import {buildDueQueue, isStreakFreezeAvailable, toDateKey} from '../utils/srs';
 import {computeAutoStudyPlan} from '../utils/jlptScoring';
 
@@ -54,14 +40,7 @@ export function HomeView({
   const todayKey = toDateKey();
   const todayAct = state.activity[todayKey] || {reviews: 0, newCards: 0, xp: 0, quizzes: 0};
 
-  const allStudyIds = useMemo(
-    () => [
-      ...KANJI_VOCAB.map((k) => k.id),
-      ...KOTOBA_LIST.map((w) => w.id),
-      ...BUNPOU_LIST.map((b) => b.id),
-    ],
-    []
-  );
+  const allStudyIds = ALL_STUDY_IDS;
 
   const dueQueue = useMemo(
     () =>
@@ -99,15 +78,11 @@ export function HomeView({
     Math.round((todayAct.reviews / Math.max(1, state.examGoal.dailyCardGoal)) * 100)
   );
   const freezeReady = isStreakFreezeAvailable(state.lastFreezeUsedWeek, todayKey);
-  const n2KanjiCount = useMemo(() => KANJI_VOCAB.filter((k) => k.lv === 'N2').length, []);
-  const n3KanjiCount = KANJI_VOCAB.length - n2KanjiCount;
-  const n2BunpouCount = useMemo(() => BUNPOU_LIST.filter((b) => b.lv === 'N2').length, []);
-  const n3BunpouCount = BUNPOU_LIST.length - n2BunpouCount;
-  const n2FormatCount =
-    N2_GOKEISEI_LIST.length +
-    N2_CLOZE_PASSAGES.reduce((s, p) => s + p.blanks.length, 0) +
-    N2_USAGE_LIST.length +
-    N2_PARAPHRASE_LIST.length;
+  const n2KanjiCount = CURRICULUM_COUNTS.kanjiVocabN2;
+  const n3KanjiCount = CURRICULUM_COUNTS.kanjiVocabN3;
+  const n2BunpouCount = CURRICULUM_COUNTS.bunpouN2;
+  const n3BunpouCount = CURRICULUM_COUNTS.bunpouN3;
+  const n2FormatCount = CURRICULUM_COUNTS.n2FormatQuestions;
 
   const saveGoal = (e: React.FormEvent) => {
     e.preventDefault();
@@ -354,28 +329,28 @@ export function HomeView({
           <ModuleCard
             icon={Layers}
             title="Flashcard SRS & Filter Status"
-            meta={`Kosakata Kanji: ${KANJI_VOCAB.length} (N3: ${n3KanjiCount} · N2: ${n2KanjiCount}) · Kotoba: ${KOTOBA_LIST.length}`}
+            meta={`Kosakata Kanji: ${CURRICULUM_COUNTS.kanjiVocab} (N3: ${n3KanjiCount} · N2: ${n2KanjiCount}) · Kotoba: ${CURRICULUM_COUNTS.kotoba}`}
             desc="SM-2 4 rating, filter multi-status (Hafal/Sulit/Belum), Acak + Acak ulang, audio suara & pintasan keyboard."
             onClick={() => onNavigate('learn', 'srs')}
           />
           <ModuleCard
             icon={PenTool}
             title="Kanji Per Karakter (漢字単字)"
-            meta={`${KANJI_CHARS.length} karakter inti · Onyomi/Kunyomi · Kanvas Tulis`}
+            meta={`${CURRICULUM_COUNTS.kanjiChars} karakter inti · Onyomi/Kunyomi · Kanvas Tulis`}
             desc="Pelajari radikal, cara baca, kata turunan, animasi urutan goresan, dan latihan tulis langsung di kanvas."
             onClick={() => onNavigate('learn', 'kanji-char')}
           />
           <ModuleCard
             icon={Sparkles}
             title="Daftar Khusus Onomatope (オノマトペ)"
-            meta={`${ONOMATOPOEIA_LIST.length} kata · 擬態語 · 擬情語 · 擬音語 + Kuis Konteks`}
+            meta={`${CURRICULUM_COUNTS.onomatopoeia} kata · 擬態語 · 擬情語 · 擬音語 + Kuis Konteks`}
             desc="Kumpulan onomatope JLPT N2 & N3 lengkap dengan nuansa, pasangan kata kerja (kolokasi), audio, dan kuis."
             onClick={() => onNavigate('learn', 'onomatopoeia')}
           />
           <ModuleCard
             icon={BookOpen}
             title="Bunpou & Grammar Kontras"
-            meta={`${BUNPOU_LIST.length} pola (N2: ${n2BunpouCount} · N3: ${n3BunpouCount}) · ${KONTRAS_GROUPS.length} grup kontras`}
+            meta={`${CURRICULUM_COUNTS.bunpou} pola (N2: ${n2BunpouCount} · N3: ${n3BunpouCount}) · ${CURRICULUM_COUNTS.kontrasGroups} grup kontras`}
             desc="Dilengkapi sambungan (接続), nuansa, kesalahan umum, catatan pribadi, dan latihan pembeda."
             onClick={() => onNavigate('learn', 'bunpou')}
           />
@@ -389,14 +364,14 @@ export function HomeView({
           <ModuleCard
             icon={AlertTriangle}
             title="Jebakan N2 (複合動詞 & 似てる漢字)"
-            meta={`${COMPOUND_VERBS.length} kata kerja majemuk · ${CONFUSABLE_KANJI.length} pasang kanji mirip`}
+            meta={`${CURRICULUM_COUNTS.compoundVerbs} kata kerja majemuk · ${CURRICULUM_COUNTS.confusableKanji} pasang kanji mirip`}
             desc="Kuasai 12 akhiran produktif (〜切る, 〜出す, 〜込む, dst.) dan pembeda radikal kanji yang sering mengecoh."
             onClick={() => onNavigate('learn', 'traps')}
           />
           <ModuleCard
             icon={FileText}
-            title={`Dokkai ${DOKKAI_PASSAGES.length} Bacaan + Mode Stabilo`}
-            meta={`${DOKKAI_PASSAGES.length} teks · Timer kecepatan · Stabilo kalimat`}
+            title={`Dokkai ${CURRICULUM_COUNTS.dokkaiPassages} Bacaan + Mode Stabilo`}
+            meta={`${CURRICULUM_COUNTS.dokkaiPassages} teks · Timer kecepatan · Stabilo kalimat`}
             desc="Pendek, Menengah, Panjang, Perbandingan Dua Teks, dan Pencarian Info dengan timer & stabilo."
             onClick={() => onNavigate('practice', 'dokkai')}
           />

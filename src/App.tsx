@@ -1,4 +1,4 @@
-import {Suspense, lazy, useState} from 'react';
+import {Suspense, lazy, useEffect, useState} from 'react';
 import type {LearnSubTab, MainTab, PracticeSubTab} from './types';
 import {useTheme} from './hooks/useTheme';
 import {useToast} from './hooks/useToast';
@@ -6,6 +6,7 @@ import {usePWAInstall} from './hooks/usePWAInstall';
 import {useOnlineStatus} from './hooks/useOnlineStatus';
 import {useAppState} from './hooks/useAppState';
 import {useFirebaseSync} from './hooks/useFirebaseSync';
+import {applyPwaUpdate, getPwaUpdateAvailable, subscribePwaUpdate} from './utils/pwaUpdate';
 import {
   FuriganaModal,
   Header,
@@ -16,6 +17,7 @@ import {
 } from './components/ShellComponents';
 import {HomeView} from './components/HomeView';
 import {JapaneseBackdrop} from './components/JapaneseBackdrop';
+import {UpdateBanner} from './components/UpdateBanner';
 
 const SrsFlashcardView = lazy(() =>
   import('./components/SrsFlashcardView').then((m) => ({default: m.SrsFlashcardView}))
@@ -140,6 +142,23 @@ export default function App() {
   const [furiOpen, setFuriOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState<boolean>(() => getPwaUpdateAvailable());
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [mockSessionBusy, setMockSessionBusy] = useState(false);
+  const [quizSessionBusy, setQuizSessionBusy] = useState(false);
+  const [srsSessionBusy, setSrsSessionBusy] = useState(false);
+
+  useEffect(() => {
+    return subscribePwaUpdate((avail) => {
+      setUpdateAvailable(avail);
+      if (avail) setUpdateDismissed(false);
+    });
+  }, []);
+
+  const isSessionBusy =
+    (activeTab === 'practice' && practiceSub === 'mock' && mockSessionBusy) ||
+    (activeTab === 'practice' && practiceSub === 'quiz' && quizSessionBusy) ||
+    (activeTab === 'learn' && learnSub === 'srs' && srsSessionBusy);
 
   const practiceTabs: {id: PracticeSubTab; label: string; highlight?: boolean}[] = [
     {id: 'n2-formats', label: 'Format JLPT N2'},
@@ -188,6 +207,13 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-6xl px-4 py-5">
+        <UpdateBanner
+          available={updateAvailable && !updateDismissed}
+          suppressed={isSessionBusy}
+          onUpdate={() => void applyPwaUpdate()}
+          onDismiss={() => setUpdateDismissed(true)}
+        />
+
         {corruptRecovery && (
           <div
             role="alert"
@@ -286,6 +312,7 @@ export default function App() {
                   onSetCardNote={setCardNote}
                   onToggleSuspendCard={toggleSuspendSrsCard}
                   initialDeck={srsInitialDeck}
+                  onSessionActiveChange={setSrsSessionBusy}
                 />
               )}
               {learnSub === 'kanji-char' && <KanjiCharView />}
@@ -419,6 +446,7 @@ export default function App() {
                     );
                   }}
                   onAddMistakes={addMistakes}
+                  onSessionActiveChange={setMockSessionBusy}
                 />
               )}
               {practiceSub === 'mistakes' && (
@@ -460,6 +488,7 @@ export default function App() {
                   }}
                   onToggleQuizFurigana={(enabled) => updateFurigana({quiz: enabled})}
                   onAddMistakes={addMistakes}
+                  onSessionActiveChange={setQuizSessionBusy}
                 />
               )}
               {practiceSub === 'diagnostic' && (

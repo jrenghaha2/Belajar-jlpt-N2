@@ -1,4 +1,4 @@
-import React, {useCallback, useMemo, useState} from 'react';
+import {useCallback, useMemo, useState} from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -12,11 +12,12 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
-import {ONOMATOPOEIA_LIST} from '../data';
+import {ONOMATOPOEIA_LIST} from '../data/onomatopoeia';
 import type {AppState, JlptLevel, OnomatopoeiaCategory, OnomatopoeiaItem} from '../types';
 import {shuffleArray} from '../utils/shuffle';
 import {speakJapanese} from '../utils/tts';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 type ListStatusKey = 'unmarked' | 'mastered' | 'hard';
 
@@ -232,7 +233,7 @@ export function OnomatopoeiaView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Daftar Khusus Onomatope (<span className="jp">オノマトペ</span> ·{' '}
+              Daftar Khusus Onomatope (<Jp>オノマトペ</Jp> ·{' '}
               {ONOMATOPOEIA_LIST.length})
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -298,7 +299,7 @@ export function OnomatopoeiaView({
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
-                      <span className="jp">{meta.jp}</span> · {meta.label} ({categoryCounts[key]})
+                      <Jp>{meta.jp}</Jp> · {meta.label} ({categoryCounts[key]})
                     </button>
                   );
                 })}
@@ -453,18 +454,18 @@ export function OnomatopoeiaView({
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex flex-wrap items-baseline gap-2">
-                            <span className="jp text-xl font-bold text-slate-900 dark:text-white">
+                            <Jp className="text-xl font-bold text-slate-900 dark:text-white">
                               {it.word}
-                            </span>
-                            <span className="jp text-xs font-medium text-slate-400 dark:text-slate-500">
+                            </Jp>
+                            <Jp className="text-xs font-medium text-slate-400 dark:text-slate-500">
                               {it.katakana}
-                            </span>
+                            </Jp>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <span
                               className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
                             >
-                              <span className="jp mr-1">{meta.jp}</span>
+                              <Jp className="mr-1">{meta.jp}</Jp>
                               {meta.label}
                             </span>
                             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -493,7 +494,7 @@ export function OnomatopoeiaView({
                       {/* Collocations */}
                       {it.collocations.length > 0 && (
                         <div className="mt-2.5 flex flex-wrap gap-1.5">
-                          {it.collocations.map(([jp, idMeaning]) => (
+                          {it.collocations.map(([jp, idMeaning], cIdx) => (
                             <button
                               key={jp}
                               type="button"
@@ -501,7 +502,11 @@ export function OnomatopoeiaView({
                               className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:border-sky-300 hover:bg-sky-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
                               title="Klik untuk dengarkan frasa"
                             >
-                              <span className="jp font-semibold">{jp}</span>
+                              <RubyText
+                                html={it.collocationsRuby?.[cIdx] ?? jp}
+                                showFurigana={state.furigana.examples}
+                                className="font-semibold"
+                              />
                               <span className="text-slate-400">—</span>
                               <span className="text-slate-500 dark:text-slate-400">
                                 {idMeaning}
@@ -614,9 +619,9 @@ export function OnomatopoeiaView({
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                 <span>
                   Soal {quizIndex + 1} / {quizQuestions.length} ·{' '}
-                  <span className="jp font-semibold">
+                  <Jp className="font-semibold">
                     {CATEGORY_META[currentQ.item.category].jp}
-                  </span>
+                  </Jp>
                 </span>
                 <span className="tabular font-semibold text-emerald-600 dark:text-emerald-400">
                   Benar: {quizCorrect}
@@ -627,9 +632,9 @@ export function OnomatopoeiaView({
                 <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                   Pilih onomatope yang paling tepat untuk melengkapi kalimat berikut:
                 </p>
-                <p className="jp mt-2 text-lg font-bold leading-relaxed text-slate-900 dark:text-white">
+                <Jp as="p" className="mt-2 text-lg font-bold leading-relaxed text-slate-900 dark:text-white">
                   {currentQ.blankSentence}
-                </p>
+                </Jp>
                 <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
                   Petunjuk arti: {currentQ.item.exi}
                 </p>
@@ -664,8 +669,8 @@ export function OnomatopoeiaView({
                       className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition ${cls}`}
                     >
                       <div>
-                        <span className="jp text-base font-bold">{opt.word}</span>
-                        <span className="jp ml-2 text-xs opacity-70">{opt.katakana}</span>
+                        <Jp className="text-base font-bold">{opt.word}</Jp>
+                        <Jp className="ml-2 text-xs opacity-70">{opt.katakana}</Jp>
                         {isAnswered && (
                           <div className="mt-0.5 text-[11px] opacity-85">{opt.meaning}</div>
                         )}
@@ -683,7 +688,7 @@ export function OnomatopoeiaView({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        <span className="jp">{currentQ.item.word}</span> — {currentQ.item.meaning}
+                        <Jp>{currentQ.item.word}</Jp> — {currentQ.item.meaning}
                       </div>
                       <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                         {currentQ.item.nuance}

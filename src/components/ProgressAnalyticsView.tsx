@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {Award, Bell, BellRing, Flame, ShieldCheck, Trash2, TrendingUp} from 'lucide-react';
 import type {AppState, CategoryAccuracyEntry, ExamGoal, ReminderSettings} from '../types';
 import {

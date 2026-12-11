@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {
   CheckCircle2,
   FileText,
@@ -15,12 +15,14 @@ import {
   N2_GOKEISEI_LIST,
   N2_PARAPHRASE_LIST,
   N2_USAGE_LIST,
-} from '../data';
+} from '../data/n2ExamDrills';
 import type {AppState} from '../types';
 import type {MistakeInput} from '../utils/mistakes';
 import {shuffleOptions} from '../utils/shuffle';
+import {stripRubyHtml} from '../utils/ruby';
 import {speakJapanese} from '../utils/tts';
 import {RubyText} from './ShellComponents';
+import {Jp} from './Jp';
 
 type DrillFormat = 'gokeisei' | 'cloze' | 'usage' | 'paraphrase';
 
@@ -186,7 +188,7 @@ export function N2FormatDrillsView({
           id: `n2clz_${key}`,
           source: 'n2-cloze',
           categoryLabel: `文章の文法 · ${activeCloze.title}`,
-          prompt: `${activeCloze.body.slice(0, 260)}... (Isian [${blank.num}])`,
+          prompt: `${stripRubyHtml(activeCloze.body).slice(0, 260)}... (Isian [${blank.num}])`,
           options: blank.shuffled.options,
           correctIndex: blank.shuffled.correctIndex,
           lastPickedIndex: optIdx,
@@ -330,7 +332,7 @@ export function N2FormatDrillsView({
               >
                 <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}`} />
                 <div className="min-w-0">
-                  <div className="jp text-sm font-bold">{tab.jp}</div>
+                  <Jp as="div" className="text-sm font-bold">{tab.jp}</Jp>
                   <div className="text-[11px] opacity-80">
                     {tab.label} · {tab.count}
                   </div>
@@ -388,7 +390,7 @@ export function N2FormatDrillsView({
                         else cls = 'border-slate-200 opacity-50 dark:border-slate-800';
                       }
                       return (
-                        <button
+                        <button lang="ja"
                           key={oIdx}
                           type="button"
                           disabled={revealed}
@@ -411,9 +413,9 @@ export function N2FormatDrillsView({
                         ) : (
                           <XCircle className="h-4 w-4 text-rose-600" />
                         )}
-                        <span className="jp text-slate-900 dark:text-white">
+                        <Jp className="text-slate-900 dark:text-white">
                           Afiks: {item.affix} — {item.affixMeaning}
-                        </span>
+                        </Jp>
                       </div>
                       <p>{item.d}</p>
                     </div>
@@ -449,9 +451,9 @@ export function N2FormatDrillsView({
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="jp truncate text-xs font-bold text-slate-900 dark:text-white">
+                      <Jp as="div" className="truncate text-xs font-bold text-slate-900 dark:text-white">
                         {idx + 1}. {p.title}
-                      </div>
+                      </Jp>
                       <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                         {p.topic} · {answeredInP}/{p.blanks.length} terjawab
                       </div>
@@ -472,19 +474,27 @@ export function N2FormatDrillsView({
                   <div className="text-xs font-medium text-sky-700 dark:text-sky-400">
                     文章の文法 (Mondai 9) · {activeCloze.topic}
                   </div>
-                  <h3 className="jp mt-0.5 text-base font-bold text-slate-900 dark:text-white">
+                  <Jp as="h3" className="mt-0.5 text-base font-bold text-slate-900 dark:text-white">
                     {activeCloze.title}
-                  </h3>
+                  </Jp>
                 </div>
                 <span className="text-xs font-medium text-slate-500 tabular dark:text-slate-400">
                   {activeCloze.blanks.length} isian rumpang
                 </span>
               </div>
 
-              <p className="jp mt-4 text-sm leading-8 text-slate-900 dark:text-slate-100">
+              <Jp as="p" className="mt-4 text-sm leading-8 text-slate-900 dark:text-slate-100">
                 {clozeBodyParts.map((part, pIdx) => {
                   const match = /^\[(\d+)\]$/.exec(part);
-                  if (!match) return <React.Fragment key={pIdx}>{part}</React.Fragment>;
+                  if (!match) {
+                    return (
+                      <RubyText
+                        key={pIdx}
+                        html={part}
+                        showFurigana={state.furigana.quiz}
+                      />
+                    );
+                  }
                   const blankNum = Number(match[1]);
                   const blankObj = shuffledClozeBlanks.find((b) => b.num === blankNum);
                   const picked = clozeAns[`${activeCloze.id}_${blankNum}`];
@@ -505,7 +515,7 @@ export function N2FormatDrillsView({
                     </span>
                   );
                 })}
-              </p>
+              </Jp>
             </article>
 
             <div className="space-y-3">
@@ -537,7 +547,7 @@ export function N2FormatDrillsView({
                           else cls = 'border-slate-200 opacity-50 dark:border-slate-800';
                         }
                         return (
-                          <button
+                          <button lang="ja"
                             key={oIdx}
                             type="button"
                             disabled={revealed}
@@ -585,13 +595,13 @@ export function N2FormatDrillsView({
                       <span className="text-xs font-semibold text-slate-500">
                         Soal {num} · 用法 (Mondai 6)
                       </span>
-                      <span className="jp rounded-md bg-sky-50 px-2.5 py-0.5 text-base font-extrabold text-sky-900 dark:bg-sky-950/70 dark:text-sky-200">
+                      <Jp className="rounded-md bg-sky-50 px-2.5 py-0.5 text-base font-extrabold text-sky-900 dark:bg-sky-950/70 dark:text-sky-200">
                         {item.word}
-                      </span>
+                      </Jp>
                       {state.furigana.quiz && (
-                        <span className="jp text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <Jp className="text-xs font-medium text-slate-500 dark:text-slate-400">
                           ({item.reading})
-                        </span>
+                        </Jp>
                       )}
                     </div>
                     <button
@@ -623,7 +633,7 @@ export function N2FormatDrillsView({
                         else cls = 'border-slate-200 opacity-50 dark:border-slate-800';
                       }
                       return (
-                        <button
+                        <button lang="ja"
                           key={oIdx}
                           type="button"
                           disabled={revealed}
@@ -633,7 +643,7 @@ export function N2FormatDrillsView({
                           <span className="font-mono font-bold opacity-70">
                             {String.fromCharCode(65 + oIdx)}.
                           </span>
-                          <span>{opt}</span>
+                          <RubyText html={opt} showFurigana={state.furigana.quiz} />
                         </button>
                       );
                     })}
@@ -699,7 +709,7 @@ export function N2FormatDrillsView({
                         else cls = 'border-slate-200 opacity-50 dark:border-slate-800';
                       }
                       return (
-                        <button
+                        <button lang="ja"
                           key={oIdx}
                           type="button"
                           disabled={revealed}
@@ -709,7 +719,7 @@ export function N2FormatDrillsView({
                           <span className="font-mono text-xs opacity-65">
                             {String.fromCharCode(65 + oIdx)}.
                           </span>
-                          <span>{opt}</span>
+                          <RubyText html={opt} showFurigana={state.furigana.quiz} />
                         </button>
                       );
                     })}

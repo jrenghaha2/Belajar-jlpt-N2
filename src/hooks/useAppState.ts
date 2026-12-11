@@ -36,32 +36,29 @@ export interface CorruptRecoveryInfo {
 }
 
 export function useAppState(notify: (msg: string, tone?: 'info' | 'success' | 'error') => void) {
-  const initialLoadRef = useRef<ReturnType<typeof loadAppState> | null>(null);
-  if (initialLoadRef.current === null) {
-    initialLoadRef.current = loadAppState();
-  }
+  const [initialLoad] = useState(() => loadAppState());
 
-  const [state, setState] = useState<AppState>(() => initialLoadRef.current!.state);
+  const [state, setState] = useState<AppState>(() => initialLoad.state);
   const [corruptRecovery, setCorruptRecovery] = useState<CorruptRecoveryInfo | null>(() => {
-    const loaded = initialLoadRef.current!;
-    if (loaded.corruptBackupKey && loaded.corruptRaw !== undefined) {
+    if (initialLoad.corruptBackupKey && initialLoad.corruptRaw !== undefined) {
       return {
-        backupKey: loaded.corruptBackupKey,
-        raw: loaded.corruptRaw,
-        error: loaded.error || 'Format data lokal rusak (JSON tidak valid).',
+        backupKey: initialLoad.corruptBackupKey,
+        raw: initialLoad.corruptRaw,
+        error: initialLoad.error || 'Format data lokal rusak (JSON tidak valid).',
       };
     }
     return null;
   });
 
   const stateRef = useRef(state);
-  stateRef.current = state;
-
   const corruptRecoveryRef = useRef(corruptRecovery);
-  corruptRecoveryRef.current = corruptRecovery;
-
   const notifyRef = useRef(notify);
-  notifyRef.current = notify;
+
+  useEffect(() => {
+    stateRef.current = state;
+    corruptRecoveryRef.current = corruptRecovery;
+    notifyRef.current = notify;
+  });
 
   // Persist helper with read-back verification and rollback — strictly pure outside React setState updater
   const commit = useCallback((updater: (prev: AppState) => AppState, onSavedMsg?: string) => {

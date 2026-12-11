@@ -2,6 +2,7 @@ import React, {useRef, useState} from 'react';
 import {Download, FileSpreadsheet, Play, Plus, Trash2, Upload} from 'lucide-react';
 import type {CustomCard, CustomDeck} from '../types';
 import {exportDeckToAnkiTxt, exportDeckToCsv, parseCsvToCards} from '../utils/customDecks';
+import {Jp} from './Jp';
 
 export function CustomDecksView({
   decks,
@@ -266,7 +267,7 @@ export function CustomDecksView({
                   Tambah Kartu Manual
                 </h3>
                 <div className="mt-3 space-y-2">
-                  <input
+                  <input lang="ja"
                     type="text"
                     required
                     value={front}
@@ -274,7 +275,7 @@ export function CustomDecksView({
                     placeholder="Depan / Kanji (mis. 把握)"
                     className="jp w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
-                  <input
+                  <input lang="ja"
                     type="text"
                     value={reading}
                     onChange={(e) => setReading(e.target.value)}
@@ -289,7 +290,7 @@ export function CustomDecksView({
                     placeholder="Arti (mis. memahami sepenuhnya)"
                     className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
-                  <input
+                  <input lang="ja"
                     type="text"
                     value={example}
                     onChange={(e) => setExample(e.target.value)}
@@ -320,7 +321,7 @@ export function CustomDecksView({
                   </button>
                   <input ref={fileRef} type="file" accept=".csv,.tsv,.txt" onChange={handleFileUpload} className="hidden" />
                 </div>
-                <textarea
+                <textarea lang="ja"
                   rows={4}
                   value={csvText}
                   onChange={(e) => setCsvText(e.target.value)}
@@ -352,21 +353,21 @@ export function CustomDecksView({
                   {activeDeck.cards.map((c) => (
                     <div key={c.id} className="flex items-center justify-between gap-3 py-2.5">
                       <div>
-                        <span className="jp text-sm font-bold text-slate-900 dark:text-white">
+                        <Jp className="text-sm font-bold text-slate-900 dark:text-white">
                           {c.front}
-                        </span>
+                        </Jp>
                         {c.reading && (
-                          <span className="jp ml-2 text-xs text-sky-700 dark:text-sky-400">
+                          <Jp className="ml-2 text-xs text-sky-700 dark:text-sky-400">
                             {c.reading}
-                          </span>
+                          </Jp>
                         )}
                         <span className="ml-2 text-xs text-slate-600 dark:text-slate-300">
                           — {c.meaning}
                         </span>
                         {c.example && (
-                          <div className="jp text-[11px] text-slate-500 dark:text-slate-400">
+                          <Jp as="div" className="text-[11px] text-slate-500 dark:text-slate-400">
                             {c.example}
-                          </div>
+                          </Jp>
                         )}
                       </div>
                       <button

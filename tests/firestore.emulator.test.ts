@@ -1,5 +1,6 @@
 /**
- * Firestore Emulator integration tests for multi-device LWW + Tombstone sync & security rules.
+ * Firestore Emulator integration tests covering all 12 Dirty Dozen security scenarios
+ * from security_spec.md plus multi-device LWW + Tombstone sync convergence.
  *
  * Requires Firestore Emulator running on FIRESTORE_EMULATOR_HOST (default 127.0.0.1:8080):
  *   firebase emulators:exec --only firestore "npx tsx --test tests/firestore.emulator.test.ts"
@@ -17,9 +18,11 @@ import {
   getFirestore,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   type Firestore,
 } from 'firebase/firestore';
+import {buildMutableProgressPayload} from '../src/utils/cloudSync';
 import {createDefaultState} from '../src/utils/storage';
 import {
   mergeAppStatesWithLwwAndTombstones,
@@ -81,62 +84,145 @@ async function restGet(docPath: string, authHeader?: string): Promise<Response> 
   );
 }
 
-describe('Firestore Emulator — Multi-Device LWW/Tombstone Sync & Rules', async () => {
+function makeClientForUser(uid: string, emailVerified: boolean): {app: FirebaseApp; db: Firestore} {
+  const app = initializeApp(
+    {projectId: PROJECT_ID, apiKey: 'demo-key'},
+    `emu_${uid}_${emailVerified}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, HOST, PORT, {
+    mockUserToken: {
+      user_id: uid,
+      email: `${uid}@example.com`,
+      email_verified: emailVerified,
+    },
+  });
+  return {app, db};
+}
+
+async function assertPermissionDenied(fn: () => Promise<unknown>, label: string): Promise<void> {
+  try {
+    await fn();
+    assert.fail(`Expected PERMISSION_DENIED for: ${label}`);
+  } catch (err) {
+    const code = (err as {code?: string})?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    assert.ok(
+      code.includes('permission-denied') || /permission[-_ ]denied|missing or insufficient/i.test(msg),
+      `Expected permission-denied for "${label}", got: ${code || msg}`
+    );
+  }
+}
+
+describe('Firestore Emulator — Dirty Dozen (12/12) & Multi-Device LWW/Tombstone Sync', async () => {
   const available = await isEmulatorReachable();
 
-  let app: FirebaseApp | null = null;
-  let db: Firestore | null = null;
+  const appsToClose: FirebaseApp[] = [];
+  let dbA: Firestore | null = null;
+  let dbB: Firestore | null = null;
+  let dbUnverified: Firestore | null = null;
 
   before(async () => {
     if (!available) return;
     await clearEmulatorDb();
-    app = initializeApp({projectId: PROJECT_ID, apiKey: 'demo-key'}, `emu_${Date.now()}`);
-    db = getFirestore(app);
-    connectFirestoreEmulator(db, HOST, PORT, {
-      mockUserToken: {
-        user_id: 'learner_a',
-        email: 'learner_a@example.com',
-        email_verified: true,
-      },
-    });
+    const a = makeClientForUser('learner_a', true);
+    const b = makeClientForUser('learner_b', true);
+    const u = makeClientForUser('learner_unverified', false);
+    appsToClose.push(a.app, b.app, u.app);
+    dbA = a.db;
+    dbB = b.db;
+    dbUnverified = u.db;
   });
 
   after(async () => {
-    if (app) {
-      await deleteApp(app);
+    for (const a of appsToClose) {
+      await deleteApp(a);
     }
   });
 
-  it('rejects unauthenticated reads on /users/{uid}/progress/main via security rules', async (t) => {
-    if (!available) {
-      t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
-      return;
-    }
-    const res = await restGet('users/learner_a/progress/main');
-    assert.equal(res.status, 403);
+  it('DD-1: rejects unauthenticated GET on /users/{uid} and /users/{uid}/progress/main', async (t) => {
+    if (!available) return t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
+    assert.equal((await restGet('users/learner_a')).status, 403);
+    assert.equal((await restGet('users/learner_a/progress/main')).status, 403);
   });
 
-  it('rejects cross-user reads even for another verified learner', async (t) => {
-    if (!available) {
-      t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
-      return;
-    }
+  it('DD-2: rejects cross-user PII and progress read even for another verified learner', async (t) => {
+    if (!available) return t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
     const otherToken = makeEmulatorBearerToken('learner_b', true);
-    const res = await restGet('users/learner_a/progress/main', otherToken);
-    assert.equal(res.status, 403);
+    assert.equal((await restGet('users/learner_a', otherToken)).status, 403);
+    assert.equal((await restGet('users/learner_a/progress/main', otherToken)).status, 403);
   });
 
-  it('persists UserProgress with syncMeta LWW & tombstones and converges two devices without resurrecting deletions', async (t) => {
-    if (!available || !db) {
-      t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
-      return;
-    }
+  it('DD-3: rejects unverified email spoof on CREATE /users/{uid}', async (t) => {
+    if (!available || !dbUnverified) return t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
+    await assertPermissionDenied(
+      () =>
+        setDoc(doc(dbUnverified!, 'users', 'learner_unverified'), {
+          uid: 'learner_unverified',
+          displayName: 'Unverified',
+          avatarColor: '#0284c7',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      'unverified email profile create'
+    );
+  });
+
+  it('DD-4: rejects shadow/ghost field injection (isAdmin: true) on CREATE /users/{uid}', async (t) => {
+    if (!available || !dbA) return t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
+    await assertPermissionDenied(
+      () =>
+        setDoc(doc(dbA!, 'users', 'learner_a'), {
+          uid: 'learner_a',
+          displayName: 'Learner A',
+          avatarColor: '#0284c7',
+          isAdmin: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      'ghost field isAdmin'
+    );
+  });
+
+  it('DD-6: rejects orphaned progress CREATE when parent /users/{uid} does not exist (Master Gate)', async (t) => {
+    if (!available || !dbA) return t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
+    const payload = buildMutableProgressPayload(createDefaultState('2026-12-06'));
+    await assertPermissionDenied(
+      () =>
+        setDoc(doc(dbA!, 'users', 'learner_a', 'progress', 'main'), {
+          ownerId: 'learner_a',
+          version: 2,
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      'orphaned progress without parent user'
+    );
+  });
+
+  it('DD-8: rejects client-forged createdAt timestamp on CREATE /users/{uid}', async (t) => {
+    if (!available || !dbA) return t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
+    await assertPermissionDenied(
+      () =>
+        setDoc(doc(dbA!, 'users', 'learner_a'), {
+          uid: 'learner_a',
+          displayName: 'Learner A',
+          avatarColor: '#0284c7',
+          createdAt: Timestamp.fromDate(new Date('2020-01-01T00:00:00Z')),
+          updatedAt: serverTimestamp(),
+        }),
+      'forged createdAt timestamp'
+    );
+  });
+
+  it('DD-5, DD-7, DD-9, DD-10, DD-11, DD-12 & LWW sync convergence on verified owner documents', async (t) => {
+    if (!available || !dbA || !dbB) return t.skip(`Firestore Emulator not reachable at ${EMULATOR_HOST}`);
 
     const uid = 'learner_a';
-    const userRef = doc(db, 'users', uid);
-    const progRef = doc(db, 'users', uid, 'progress', 'main');
+    const userRef = doc(dbA, 'users', uid);
+    const progRef = doc(dbA, 'users', uid, 'progress', 'main');
 
-    // Create parent UserProfile document first (Master Gate)
+    // Create valid parent UserProfile (Master Gate)
     await setDoc(userRef, {
       uid,
       displayName: 'Learner A',
@@ -146,11 +232,49 @@ describe('Firestore Emulator — Multi-Device LWW/Tombstone Sync & Rules', async
       updatedAt: serverTimestamp(),
     });
 
+    const basePayload = buildMutableProgressPayload(createDefaultState('2026-12-06'));
+
+    // DD-5: Identity spoofing (ownerId != auth.uid)
+    await assertPermissionDenied(
+      () =>
+        setDoc(progRef, {
+          ownerId: 'learner_b',
+          version: 2,
+          ...basePayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      'identity spoofing ownerId'
+    );
+
+    // DD-7: ID poisoning (invalid progressId / >128 chars)
+    await assertPermissionDenied(
+      () =>
+        setDoc(doc(dbA!, 'users', uid, 'progress', 'evil$id'), {
+          ownerId: uid,
+          version: 2,
+          ...basePayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      'ID poisoning invalid progressId'
+    );
+    await assertPermissionDenied(
+      () =>
+        setDoc(doc(dbA!, 'users', uid, 'progress', 'a'.repeat(130)), {
+          ownerId: uid,
+          version: 2,
+          ...basePayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      'ID poisoning >128 chars'
+    );
+
+    // Valid CREATE progress with LWW + tombstone metadata
     const t1 = 1_700_000_000_000;
     const t2 = t1 + 60_000;
-
-    // Device A creates a custom deck & personal note at t1
-    const deviceA = createDefaultState();
+    const deviceA = createDefaultState('2026-12-06');
     deviceA.customDecks = [
       {
         id: 'deck_n2_work',
@@ -160,9 +284,9 @@ describe('Firestore Emulator — Multi-Device LWW/Tombstone Sync & Rules', async
         cards: [
           {
             id: 'c1',
-            front: '勃つ',
-            reading: 'たつ',
-            meaning: 'bangkit',
+            front: '勃発',
+            reading: 'ぼっぱつ',
+            meaning: 'meletus; pecah mendadak',
             createdAt: new Date(t1).toISOString(),
           },
         ],
@@ -177,16 +301,118 @@ describe('Firestore Emulator — Multi-Device LWW/Tombstone Sync & Rules', async
 
     await setDoc(progRef, {
       ownerId: uid,
-      ...deviceA,
+      version: 2,
+      ...buildMutableProgressPayload(deviceA),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
 
-    // Device B reads snapshot from Firestore, deletes deck & note at t2, and pushes back
+    // DD-9: Immutable field tampering (createdAt / ownerId / version)
+    await assertPermissionDenied(
+      () =>
+        updateDoc(progRef, {
+          ownerId: 'learner_b',
+          updatedAt: serverTimestamp(),
+        }),
+      'immutable ownerId tampering'
+    );
+    await assertPermissionDenied(
+      () =>
+        updateDoc(progRef, {
+          createdAt: Timestamp.fromDate(new Date('2020-01-01T00:00:00Z')),
+          updatedAt: serverTimestamp(),
+        }),
+      'immutable createdAt tampering'
+    );
+    await assertPermissionDenied(
+      () =>
+        updateDoc(progRef, {
+          version: 3,
+          updatedAt: serverTimestamp(),
+        }),
+      'immutable version tampering'
+    );
+
+    // DD-10: Value poisoning (oversized displayName, bad avatarColor, oversized examDate, bad reminder.time)
+    await assertPermissionDenied(
+      () =>
+        updateDoc(userRef, {
+          displayName: 'A'.repeat(61),
+          updatedAt: serverTimestamp(),
+        }),
+      'displayName > 60 chars'
+    );
+    await assertPermissionDenied(
+      () =>
+        updateDoc(userRef, {
+          avatarColor: 'red',
+          updatedAt: serverTimestamp(),
+        }),
+      'invalid avatarColor hex'
+    );
+    await assertPermissionDenied(
+      () =>
+        updateDoc(progRef, {
+          examGoal: {targetLevel: 'N2', examDate: '2'.repeat(25)},
+          updatedAt: serverTimestamp(),
+        }),
+      'oversized examGoal.examDate'
+    );
+    await assertPermissionDenied(
+      () =>
+        updateDoc(progRef, {
+          reminder: {enabled: true, time: 'not-a-time'},
+          updatedAt: serverTimestamp(),
+        }),
+      'invalid reminder.time'
+    );
+
+    // DD-11: Array flooding & deep mid-array type poisoning (non-string or empty string inside list)
+    await assertPermissionDenied(
+      () =>
+        updateDoc(progRef, {
+          masteredKanji: ['k1', 12345, 'k2'] as unknown as string[],
+          updatedAt: serverTimestamp(),
+        }),
+      'mid-array non-string type poisoning'
+    );
+    await assertPermissionDenied(
+      () =>
+        updateDoc(progRef, {
+          masteredKanji: ['k1', '', 'k2'],
+          updatedAt: serverTimestamp(),
+        }),
+      'mid-array empty string poisoning'
+    );
+    await assertPermissionDenied(
+      () =>
+        updateDoc(progRef, {
+          completedDokkai: Array.from({length: 201}, (_, i) => `r${i}`),
+          updatedAt: serverTimestamp(),
+        }),
+      'completedDokkai array flooding (>200)'
+    );
+
+    // DD-12: Collection enumeration (LIST /users and LIST /users/{uid}/progress)
+    const tokenA = makeEmulatorBearerToken(uid, true);
+    assert.equal((await restGet('users', tokenA)).status, 403);
+    assert.equal((await restGet(`users/${uid}/progress`, tokenA)).status, 403);
+
+    // Cross-user write rejected
+    await assertPermissionDenied(
+      () =>
+        updateDoc(doc(dbB!, 'users', uid, 'progress', 'main'), {
+          xp: 999,
+          updatedAt: serverTimestamp(),
+        }),
+      'cross-user progress update'
+    );
+
+    // Multi-device LWW & Tombstone convergence verification
     const snapB = await getDoc(progRef);
     assert.equal(snapB.exists(), true);
     const deviceB = mergeAppStatesWithLwwAndTombstones(
-      createDefaultState(),
+      createDefaultState('2026-12-06'),
       snapB.data() as typeof deviceA,
       t2
     );
@@ -210,7 +436,6 @@ describe('Firestore Emulator — Multi-Device LWW/Tombstone Sync & Rules', async
       updatedAt: serverTimestamp(),
     });
 
-    // Device A (still holding stale deck/note locally) pulls from Firestore and merges
     const snapA = await getDoc(progRef);
     assert.equal(snapA.exists(), true);
     const convergedA = mergeAppStatesWithLwwAndTombstones(
@@ -222,8 +447,6 @@ describe('Firestore Emulator — Multi-Device LWW/Tombstone Sync & Rules', async
     assert.equal(convergedA.customDecks.length, 0, 'Deleted custom deck must stay deleted');
     assert.equal(convergedA.cardNotes.k1, undefined, 'Deleted cardNote must stay deleted');
 
-    // Verify full production buildMutableProgressPayload updateDoc passes every firestore.rules check
-    const {buildMutableProgressPayload} = await import('../src/utils/cloudSync');
     const fullMutable = buildMutableProgressPayload({
       ...convergedA,
       xp: 125,

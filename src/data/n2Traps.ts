@@ -719,10 +719,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: 'この仕事は（　　）経験でも応募できます。',
+      q: 'この<ruby>仕事<rt>しごと</rt></ruby>は（　　）<ruby>経験<rt>けいけん</rt></ruby>でも<ruby>応募<rt>おうぼ</rt></ruby>できます。',
       opts: ['未', '来', '本', '末'],
       a: 0,
-      d: '未経験（みけいけん）= belum berpengalaman. 末 dipakai pada 週末, 月末, 年末.',
+      d: '<ruby>未<rt>み</rt></ruby><ruby>経験<rt>けいけん</rt></ruby>（みけいけん）= belum berpengalaman. <ruby>末<rt>すえ</rt></ruby> dipakai pada <ruby>週末<rt>しゅうまつ</rt></ruby>, <ruby>月末<rt>げつまつ</rt></ruby>, <ruby>年末<rt>ねんまつ</rt></ruby>.',
     },
   },
   {
@@ -750,10 +750,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '毎月25日にアパートの（　　）を振り込みます。',
+      q: '<ruby>毎月<rt>まいつき</rt></ruby>25<ruby>日<rt>にち</rt></ruby>にアパートの（　　）を<ruby>振<rt>ふ</rt></ruby>り<ruby>込<rt>こ</rt></ruby>みます。',
       opts: ['家貸', '家賃', '家資', '家貨'],
       a: 1,
-      d: '家賃（やちん）= uang sewa tempat tinggal. 賃 juga dipakai di 運賃 (ongkos angkut) dan 賃金 (upah).',
+      d: '<ruby>家賃<rt>やちん</rt></ruby>（やちん）= uang sewa tempat tinggal. <ruby>賃<rt>ちん</rt></ruby> juga dipakai di <ruby>運賃<rt>うんちん</rt></ruby> (ongkos angkut) dan <ruby>賃金<rt>ちんぎん</rt></ruby> (upah).',
     },
   },
   {
@@ -790,10 +790,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '先生にレポートの間違いを（　　）された。',
+      q: '<ruby>先生<rt>せんせい</rt></ruby>にレポートの<ruby>間違<rt>まちが</rt></ruby>いを（　　）された。',
       opts: ['指敵', '指適', '指摘', '指滴'],
       a: 2,
-      d: '指摘（してき）pakai 摘 (radikal tangan 扌: menunjuk poin kesalahan).',
+      d: '<ruby>指摘<rt>してき</rt></ruby>（してき）pakai <ruby>摘<rt>てき</rt></ruby> (radikal tangan <ruby>扌<rt>てへん</rt></ruby>: menunjuk poin kesalahan).',
     },
   },
   {
@@ -821,10 +821,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '個人の健康（　　）に気をつけることが大切だ。',
+      q: '<ruby>個人<rt>こじん</rt></ruby>の<ruby>健康<rt>けんこう</rt></ruby>（　　）に<ruby>気<rt>き</rt></ruby>をつけることが<ruby>大切<rt>たいせつ</rt></ruby>だ。',
       opts: ['館理', '観理', '官理', '管理'],
       a: 3,
-      d: '管理（かんり）= manajemen/pengelolaan (pakai radikal bambu 竹).',
+      d: '<ruby>管理<rt>かんり</rt></ruby>（かんり）= manajemen/pengelolaan (pakai radikal bambu <ruby>竹<rt>たけ</rt></ruby>).',
     },
   },
   {
@@ -852,10 +852,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '面接の結果、来月から正社員として（　　）されることになった。',
+      q: '<ruby>面接<rt>めんせつ</rt></ruby>の<ruby>結果<rt>けっか</rt></ruby>、<ruby>来月<rt>らいげつ</rt></ruby>から<ruby>正社員<rt>せいしゃいん</rt></ruby>として（　　）されることになった。',
       opts: ['採用', '彩用', '祭用', '菜用'],
       a: 0,
-      d: '採用（さいよう）= diterima kerja / diadopsi (pakai 採 radikal tangan 扌).',
+      d: '<ruby>採用<rt>さいよう</rt></ruby>（さいよう）= diterima kerja / diadopsi (pakai <ruby>採<rt>さい</rt></ruby> radikal tangan <ruby>扌<rt>てへん</rt></ruby>).',
     },
   },
   {
@@ -883,10 +883,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '次の選挙の（　　）者の演説を聞いた。',
+      q: '<ruby>次<rt>つぎ</rt></ruby>の<ruby>選挙<rt>せんきょ</rt></ruby>の（　　）<ruby>者<rt>しゃ</rt></ruby>の<ruby>演説<rt>えんぜつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>いた。',
       opts: ['侯補', '候補', '喉補', '後補'],
       a: 1,
-      d: '候補（こうほ）= kandidat/calon (pakai 候 yang ada garis vertikal tengah, sama seperti 気候・天候).',
+      d: '<ruby>候補<rt>こうほ</rt></ruby>（こうほ）= kandidat/calon (pakai <ruby>候<rt>こう</rt></ruby> yang ada garis vertikal tengah, sama seperti <ruby>気候<rt>きこう</rt></ruby>・<ruby>天候<rt>てんこう</rt></ruby>).',
     },
   },
   {
@@ -914,10 +914,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: 'この商品の最大の（　　）は、軽くて丈夫な点だ。',
+      q: 'この<ruby>商品<rt>しょうひん</rt></ruby>の<ruby>最大<rt>さいだい</rt></ruby>の（　　）は、<ruby>軽<rt>かる</rt></ruby>くて<ruby>丈夫<rt>じょうぶ</rt></ruby>な<ruby>点<rt>てん</rt></ruby>だ。',
       opts: ['特徽', '特微', '特徴', '特懲'],
       a: 2,
-      d: '特徴（とくちょう）= ciri khas (tengahnya 王). 微妙（びみょう）pakai 微 (tengahnya 几).',
+      d: '<ruby>特徴<rt>とくちょう</rt></ruby>（とくちょう）= ciri khas (tengahnya <ruby>王<rt>おう</rt></ruby>). <ruby>微妙<rt>びみょう</rt></ruby>（びみょう）pakai <ruby>微<rt>び</rt></ruby> (tengahnya <ruby>几<rt>つくえ</rt></ruby>).',
     },
   },
   {
@@ -945,10 +945,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '大学では経済学を（　　）攻している。',
+      q: '<ruby>大学<rt>だいがく</rt></ruby>では<ruby>経済<rt>けいざい</rt></ruby><ruby>学<rt>がく</rt></ruby>を（　　）<ruby>攻<rt>こう</rt></ruby>している。',
       opts: ['博', '伝', '転', '専'],
       a: 3,
-      d: '専攻（せんこう）= mengambil jurusan utama (pakai 専). 博 dipakai di 博士 (doktor) dan 博物館 (museum).',
+      d: '<ruby>専攻<rt>せんこう</rt></ruby>（せんこう）= mengambil jurusan utama (pakai <ruby>専<rt>せん</rt></ruby>). <ruby>博<rt>はく</rt></ruby> dipakai di <ruby>博士<rt>はかせ</rt></ruby> (doktor) dan <ruby>博物館<rt>はくぶつかん</rt></ruby> (museum).',
     },
   },
   {
@@ -985,10 +985,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '将来の変化を正確に（　　）するのは難しい。',
+      q: '<ruby>将来<rt>しょうらい</rt></ruby>の<ruby>変化<rt>へんか</rt></ruby>を<ruby>正確<rt>せいかく</rt></ruby>に（　　）するのは<ruby>難<rt>むずか</rt></ruby>しい。',
       opts: ['予測', '予則', '予速', '予側'],
       a: 0,
-      d: '予測（よそく）= prediksi/mengukur ke depan (pakai 測 dengan radikal air 氵).',
+      d: '<ruby>予測<rt>よそく</rt></ruby>（よそく）= prediksi/mengukur ke depan (pakai <ruby>測<rt>はか</rt></ruby> dengan radikal air <ruby>氵<rt>さんずい</rt></ruby>).',
     },
   },
   {
@@ -1016,10 +1016,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '日本は多くの原材料を海外から（　　）入している。',
+      q: '<ruby>日本<rt>にほん</rt></ruby>は<ruby>多<rt>おお</rt></ruby>くの<ruby>原材料<rt>げんざいりょう</rt></ruby>を<ruby>海外<rt>かいがい</rt></ruby>から（　　）<ruby>入<rt>にゅう</rt></ruby>している。',
       opts: ['諭', '輸', '愉', '癒'],
       a: 1,
-      d: '輸入（ゆにゅう）= impor (pakai 輸 dengan radikal kendaraan 車).',
+      d: '<ruby>輸入<rt>ゆにゅう</rt></ruby>（ゆにゅう）= impor (pakai <ruby>輸<rt>ゆ</rt></ruby> dengan radikal kendaraan <ruby>車<rt>くるま</rt></ruby>).',
     },
   },
   {
@@ -1056,10 +1056,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '品切れになった商品を棚に（　　）充した。',
+      q: '<ruby>品切<rt>しなぎ</rt></ruby>れになった<ruby>商品<rt>しょうひん</rt></ruby>を<ruby>棚<rt>たな</rt></ruby>に（　　）<ruby>充<rt>じゅう</rt></ruby>した。',
       opts: ['浦', '捕', '補', '舗'],
       a: 2,
-      d: '補充（ほじゅう）= mengisi ulang kekurangan (pakai 補 radikal kain 衤).',
+      d: '<ruby>補充<rt>ほじゅう</rt></ruby>（ほじゅう）= mengisi ulang kekurangan (pakai <ruby>補<rt>ほ</rt></ruby> radikal kain <ruby>衤<rt>ころもへん</rt></ruby>).',
     },
   },
   {
@@ -1087,10 +1087,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '最新のIT（　　）術を活用して業務を効率化した。',
+      q: '<ruby>最新<rt>さいしん</rt></ruby>のIT（　　）<ruby>術<rt>じゅつ</rt></ruby>を<ruby>活用<rt>かつよう</rt></ruby>して<ruby>業務<rt>ぎょうむ</rt></ruby>を<ruby>効率<rt>こうりつ</rt></ruby><ruby>化<rt>か</rt></ruby>した。',
       opts: ['投', '扶', '抜', '技'],
       a: 3,
-      d: '技術（ぎじゅつ）= teknologi/teknik (pakai 技 kanan 支).',
+      d: '<ruby>技術<rt>ぎじゅつ</rt></ruby>（ぎじゅつ）= teknologi/teknik (pakai <ruby>技<rt>わざ</rt></ruby> kanan <ruby>支<rt>し</rt></ruby>).',
     },
   },
   {
@@ -1127,10 +1127,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '昨日の大雨で各地に大きな（　　）害が出た。',
+      q: '<ruby>昨日<rt>きのう</rt></ruby>の<ruby>大雨<rt>おおあめ</rt></ruby>で<ruby>各地<rt>かくち</rt></ruby>に<ruby>大<rt>おお</rt></ruby>きな（　　）<ruby>害<rt>がい</rt></ruby>が<ruby>出<rt>で</rt></ruby>た。',
       opts: ['被', '彼', '疲', '破'],
       a: 0,
-      d: '被害（ひがい）= kerugian/kerusakan yang diderita (pakai 被 radikal 衤).',
+      d: '<ruby>被害<rt>ひがい</rt></ruby>（ひがい）= kerugian/kerusakan yang diderita (pakai <ruby>被<rt>ひ</rt></ruby> radikal <ruby>衤<rt>ころもへん</rt></ruby>).',
     },
   },
   {
@@ -1158,10 +1158,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: 'お互いの（　　）解を解くために、直接会って話した。',
+      q: 'お<ruby>互<rt>たが</rt></ruby>いの（　　）<ruby>解<rt>かい</rt></ruby>を<ruby>解<rt>と</rt></ruby>くために、<ruby>直接<rt>ちょくせつ</rt></ruby><ruby>会<rt>あ</rt></ruby>って<ruby>話<rt>はな</rt></ruby>した。',
       opts: ['語', '誤', '悟', '護'],
       a: 1,
-      d: '誤解（ごかい）= kesalahpahaman (pakai 誤 yang berarti keliru).',
+      d: '<ruby>誤解<rt>ごかい</rt></ruby>（ごかい）= kesalahpahaman (pakai <ruby>誤<rt>あやま</rt></ruby> yang berarti keliru).',
     },
   },
   {
@@ -1198,10 +1198,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: 'この限定スニーカーは来週から全国で（　　）売される。',
+      q: 'この<ruby>限定<rt>げんてい</rt></ruby>スニーカーは<ruby>来週<rt>らいしゅう</rt></ruby>から<ruby>全国<rt>ぜんこく</rt></ruby>で（　　）<ruby>売<rt>ばい</rt></ruby>される。',
       opts: ['版', '板', '販', '飯'],
       a: 2,
-      d: '販売（はんばい）= penjualan (pakai 販 radikal uang 貝).',
+      d: '<ruby>販売<rt>はんばい</rt></ruby>（はんばい）= penjualan (pakai <ruby>販<rt>はん</rt></ruby> radikal uang <ruby>貝<rt>かい</rt></ruby>).',
     },
   },
   {
@@ -1238,10 +1238,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '体調がようやく（　　）して、仕事に復帰できた。',
+      q: '<ruby>体調<rt>たいちょう</rt></ruby>がようやく（　　）して、<ruby>仕事<rt>しごと</rt></ruby>に<ruby>復帰<rt>ふっき</rt></ruby>できた。',
       opts: ['回副', '回複', '回腹', '回復'],
       a: 3,
-      d: '回復（かいふく）= pulih kembali (pakai 復 radikal langkah 彳, sama seperti 復習 dan 往復).',
+      d: '<ruby>回復<rt>かいふく</rt></ruby>（かいふく）= pulih kembali (pakai <ruby>復<rt>ふく</rt></ruby> radikal langkah <ruby>彳<rt>ぎょうにんべん</rt></ruby>, sama seperti <ruby>復習<rt>ふくしゅう</rt></ruby> dan <ruby>往復<rt>おうふく</rt></ruby>).',
     },
   },
   {
@@ -1278,10 +1278,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '地域のボランティア活動で公園の（　　）掃を行った。',
+      q: '<ruby>地域<rt>ちいき</rt></ruby>のボランティア<ruby>活動<rt>かつどう</rt></ruby>で<ruby>公園<rt>こうえん</rt></ruby>の（　　）<ruby>掃<rt>そう</rt></ruby>を<ruby>行<rt>おこな</rt></ruby>った。',
       opts: ['清', '請', '晴', '精'],
       a: 0,
-      d: '清掃（せいそう）= pembersihan (pakai 清 radikal air 氵, sama seperti 清潔 = bersih higienis).',
+      d: '<ruby>清掃<rt>せいそう</rt></ruby>（せいそう）= pembersihan (pakai <ruby>清<rt>せい</rt></ruby> radikal air <ruby>氵<rt>さんずい</rt></ruby>, sama seperti <ruby>清潔<rt>せいけつ</rt></ruby> = bersih higienis).',
     },
   },
   {
@@ -1309,10 +1309,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '海外市場へ事業を（　　）大する計画が進んでいる。',
+      q: '<ruby>海外<rt>かいがい</rt></ruby><ruby>市場<rt>しじょう</rt></ruby>へ<ruby>事業<rt>じぎょう</rt></ruby>を（　　）<ruby>大<rt>だい</rt></ruby>する<ruby>計画<rt>けいかく</rt></ruby>が<ruby>進<rt>すす</rt></ruby>んでいる。',
       opts: ['鉱', '拡', '広', '抗'],
       a: 1,
-      d: '拡大（かくだい）= memperluas/ekspansi (pakai 拡 dengan radikal tangan 扌).',
+      d: '<ruby>拡大<rt>かくだい</rt></ruby>（かくだい）= memperluas/ekspansi (pakai <ruby>拡<rt>かく</rt></ruby> dengan radikal tangan <ruby>扌<rt>てへん</rt></ruby>).',
     },
   },
   {
@@ -1349,10 +1349,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '会議で使う（　　）料を20部コピーしておいた。',
+      q: '<ruby>会議<rt>かいぎ</rt></ruby>で<ruby>使<rt>つか</rt></ruby>う（　　）<ruby>料<rt>りょう</rt></ruby>を20<ruby>部<rt>ぶ</rt></ruby>コピーしておいた。',
       opts: ['賃', '貨', '資', '貸'],
       a: 2,
-      d: '資料（しりょう）= dokumen/materi rapat (pakai 資). Juga dipakai di 資格 (sertifikasi) dan 資源 (sumber daya).',
+      d: '<ruby>資料<rt>しりょう</rt></ruby>（しりょう）= dokumen/materi rapat (pakai <ruby>資<rt>し</rt></ruby>). Juga dipakai di <ruby>資格<rt>しかく</rt></ruby> (sertifikasi) dan <ruby>資源<rt>しげん</rt></ruby> (sumber daya).',
     },
   },
   {
@@ -1389,10 +1389,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '都心は家賃が高いので、（　　）外に家を買う人が増えている。',
+      q: '<ruby>都心<rt>としん</rt></ruby>は<ruby>家賃<rt>やちん</rt></ruby>が<ruby>高<rt>たか</rt></ruby>いので、（　　）<ruby>外<rt>がい</rt></ruby>に<ruby>家<rt>いえ</rt></ruby>を<ruby>買<rt>か</rt></ruby>う<ruby>人<rt>ひと</rt></ruby>が<ruby>増<rt>ふ</rt></ruby>えている。',
       opts: ['校', '交', '効', '郊'],
       a: 3,
-      d: '郊外（こうがい）= daerah pinggiran kota (pakai 郊 dengan radikal wilayah 阝).',
+      d: '<ruby>郊外<rt>こうがい</rt></ruby>（こうがい）= daerah pinggiran kota (pakai <ruby>郊<rt>こう</rt></ruby> dengan radikal wilayah <ruby>阝<rt>おおざと</rt></ruby>).',
     },
   },
   {
@@ -1420,10 +1420,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: 'このホテルは最新の（　　）が整っていて快適だ。',
+      q: 'このホテルは<ruby>最新<rt>さいしん</rt></ruby>の（　　）が<ruby>整<rt>ととの</rt></ruby>っていて<ruby>快適<rt>かいてき</rt></ruby>だ。',
       opts: ['設備', '設修', '設借', '設傷'],
       a: 0,
-      d: '設備（せつび）= fasilitas/perlengkapan. 準備, 整備, 備える semua memakai 備.',
+      d: '<ruby>設備<rt>せつび</rt></ruby>（せつび）= fasilitas/perlengkapan. <ruby>準備<rt>じゅんび</rt></ruby>, <ruby>整備<rt>せいび</rt></ruby>, <ruby>備<rt>そな</rt></ruby>える semua memakai <ruby>備<rt>び</rt></ruby>.',
     },
   },
   {
@@ -1451,10 +1451,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '語学の勉強は、毎日少しずつ（　　）することが大切だ。',
+      q: '<ruby>語学<rt>ごがく</rt></ruby>の<ruby>勉強<rt>べんきょう</rt></ruby>は、<ruby>毎日<rt>まいにち</rt></ruby><ruby>少<rt>すこ</rt></ruby>しずつ（　　）することが<ruby>大切<rt>たいせつ</rt></ruby>だ。',
       opts: ['継絶', '継続', '継統', '継給'],
       a: 1,
-      d: '継続（けいぞく）= meneruskan secara konsisten (pakai 続).',
+      d: '<ruby>継続<rt>けいぞく</rt></ruby>（けいぞく）= meneruskan secara konsisten (pakai <ruby>続<rt>ぞく</rt></ruby>).',
     },
   },
   {
@@ -1482,10 +1482,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: 'アンケートをもとに、サービスの質を（　　）善した。',
+      q: 'アンケートをもとに、サービスの<ruby>質<rt>しつ</rt></ruby>を（　　）<ruby>善<rt>ぜん</rt></ruby>した。',
       opts: ['政', '収', '改', '放'],
       a: 2,
-      d: '改善（かいぜん）= perbaikan (pakai 改). 収入, 吸収, 収集 memakai 収.',
+      d: '<ruby>改善<rt>かいぜん</rt></ruby>（かいぜん）= perbaikan (pakai <ruby>改<rt>かい</rt></ruby>). <ruby>収入<rt>しゅうにゅう</rt></ruby>, <ruby>吸収<rt>きゅうしゅう</rt></ruby>, <ruby>収集<rt>しゅうしゅう</rt></ruby> memakai <ruby>収<rt>しゅう</rt></ruby>.',
     },
   },
   {
@@ -1513,10 +1513,10 @@ export const CONFUSABLE_KANJI: ConfusableKanjiPair[] = [
       },
     ],
     quiz: {
-      q: '初対面の相手に良い（　　）を与えるよう、笑顔を心がけた。',
+      q: '<ruby>初対面<rt>しょたいめん</rt></ruby>の<ruby>相手<rt>あいて</rt></ruby>に<ruby>良<rt>よ</rt></ruby>い（　　）を<ruby>与<rt>あた</rt></ruby>えるよう、<ruby>笑顔<rt>えがお</rt></ruby>を<ruby>心<rt>こころ</rt></ruby>がけた。',
       opts: ['印相', '印想', '印像', '印象'],
       a: 3,
-      d: '印象（いんしょう）= kesan (tanpa 亻, sama seperti 対象 dan 現象). 想像 dan 映像 memakai 像 (dengan 亻).',
+      d: '<ruby>印象<rt>いんしょう</rt></ruby>（いんしょう）= kesan (tanpa <ruby>亻<rt>にんべん</rt></ruby>, sama seperti <ruby>対象<rt>たいしょう</rt></ruby> dan <ruby>現象<rt>げんしょう</rt></ruby>). <ruby>想像<rt>そうぞう</rt></ruby> dan <ruby>映像<rt>えいぞう</rt></ruby> memakai <ruby>像<rt>ぞう</rt></ruby> (dengan <ruby>亻<rt>にんべん</rt></ruby>).',
     },
   },
 ];

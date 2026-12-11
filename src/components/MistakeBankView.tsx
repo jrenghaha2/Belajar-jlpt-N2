@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {AppState, MistakeRecord, MistakeSource} from '../types';
 import {shuffleOptions} from '../utils/shuffle';
+import {Jp} from './Jp';
 
 type FilterGroup = 'ALL' | 'n2-formats' | 'quiz' | 'dokkai' | 'traps' | 'exam';
 
@@ -139,9 +140,9 @@ export function MistakeBankView({
             </span>
           </div>
 
-          <p className="jp mt-3 text-base font-bold leading-relaxed text-slate-900 dark:text-white">
+          <Jp as="p" className="mt-3 text-base font-bold leading-relaxed text-slate-900 dark:text-white">
             {currentDrill.prompt}
-          </p>
+          </Jp>
 
           <div className="mt-4 space-y-2">
             {shuffledDrill.options.map((opt, oIdx) => {
@@ -159,7 +160,7 @@ export function MistakeBankView({
                 else cls = 'border-slate-200 opacity-50 dark:border-slate-800';
               }
               return (
-                <button
+                <button lang="ja"
                   key={oIdx}
                   type="button"
                   disabled={pickedOpt !== null}
@@ -372,19 +373,19 @@ export function MistakeBankView({
                 </button>
               </div>
 
-              <p className="jp mt-2 text-sm font-bold text-slate-900 dark:text-white">
+              <Jp as="p" className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
                 {m.prompt}
-              </p>
+              </Jp>
 
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                 <span className="text-emerald-700 dark:text-emerald-400">
                   <strong>Jawaban benar:</strong>{' '}
-                  <span className="jp">{m.options[m.correctIndex]}</span>
+                  <Jp>{m.options[m.correctIndex]}</Jp>
                 </span>
                 {m.lastPickedIndex !== undefined && m.lastPickedIndex !== m.correctIndex && (
                   <span className="text-rose-600 dark:text-rose-400">
                     <strong>Pilihan terakhirmu:</strong>{' '}
-                    <span className="jp">{m.options[m.lastPickedIndex]}</span>
+                    <Jp>{m.options[m.lastPickedIndex]}</Jp>
                   </span>
                 )}
               </div>
