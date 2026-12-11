@@ -31,6 +31,8 @@ import {
 } from '../src/utils/syncMerge';
 
 const EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+const REQUIRE_EMULATOR =
+  process.env.CI === 'true' || process.env.REQUIRE_FIRESTORE_EMULATOR === '1';
 const [HOST, PORT_STR] = EMULATOR_HOST.split(':');
 const PORT = Number(PORT_STR || 8080);
 const PROJECT_ID = 'demo-n2-jago-emulator';
@@ -40,8 +42,9 @@ async function isEmulatorReachable(): Promise<boolean> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 800);
     const res = await fetch(`http://${HOST}:${PORT}/`, {signal: controller.signal});
+    const text = (await res.text()).trim();
     clearTimeout(timer);
-    return res.status >= 200 && res.status < 500;
+    return res.status === 200 && text === 'Ok';
   } catch {
     return false;
   }
@@ -123,7 +126,14 @@ describe('Firestore Emulator — Dirty Dozen (12/12) & Multi-Device LWW/Tombston
   let dbUnverified: Firestore | null = null;
 
   before(async () => {
-    if (!available) return;
+    if (!available) {
+      if (REQUIRE_EMULATOR) {
+        assert.fail(
+          `Firestore Emulator is required in CI (CI=${process.env.CI}, REQUIRE_FIRESTORE_EMULATOR=${process.env.REQUIRE_FIRESTORE_EMULATOR}) but not reachable at ${EMULATOR_HOST}`
+        );
+      }
+      return;
+    }
     await clearEmulatorDb();
     const a = makeClientForUser('learner_a', true);
     const b = makeClientForUser('learner_b', true);

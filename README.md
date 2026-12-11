@@ -33,9 +33,18 @@ npx firebase-tools emulators:exec --only firestore --project demo-n2-jago-emulat
 # Build produksi & PWA
 npm run build
 
+# Tes E2E offline PWA (setelah npm run build)
+npm run test:e2e
+
 # Verifikasi furigana (Lindera / UniDic)
 npm run furigana:verify
 ```
+
+## Catatan Dependensi
+- **TypeScript (`^5.8.3`, diturunkan dari `^7.0.2`)**: `typescript-eslint` v8 secara eksplisit membatasi rentang peer ke `typescript >=4.8.4 <6.1.0` dan melempar galat pada TypeScript 7.0 (`tsgo`). Versi `^5.8.3` (terpasang `5.9.x`) menjaga kompatibilitas penuh antara `tsc --noEmit --strict`, `typescript-eslint`, `vite`, dan `vitest`.
+- **Override `eslint-plugin-jsx-a11y` → `eslint: "$eslint"`**: rilis terbaru `eslint-plugin-jsx-a11y` (`6.10.2`) masih mendeklarasikan `peerDependencies.eslint` sampai `^9`, padahal berjalan bersih pada ESLint 10 dengan flat config. Override terdokumentasi di `package.json` mencegah galat `ERESOLVE` saat menjalankan `npm install` tanpa `--legacy-peer-deps`.
+- **Override `@grpc/grpc-js` (`>=1.12.6`)**: memastikan versi transitif lama dari dependensi tooling tidak terpasang.
+- **Lockfile tunggal (`bun.lock`)**: seluruh tooling build/lint/test (termasuk `@testing-library/dom` dan `@playwright/cli`) dideklarasikan di `devDependencies` dan dikunci di `bun.lock` (`bun install --frozen-lockfile` di CI).
 
 ## Konfigurasi Lingkungan
 Lihat `.env.example` untuk variabel opsional (`VITE_BASE_PATH` untuk deployment subpath seperti GitHub Pages). Aplikasi berjalan sepenuhnya di sisi klien tanpa membutuhkan kunci API LLM eksternal.

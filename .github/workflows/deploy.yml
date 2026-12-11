@@ -50,6 +50,8 @@ jobs:
         run: bun run test:ui
 
       - name: Firestore Emulator Sync & Rules tests
+        env:
+          REQUIRE_FIRESTORE_EMULATOR: '1'
         run: |
           npx --yes firebase-tools emulators:exec --only firestore --project demo-n2-jago-emulator "bun run test:emulator"
 
@@ -67,11 +69,17 @@ jobs:
           else
             export VITE_BASE_PATH="/${REPO_NAME}/"
           fi
+          echo "VITE_BASE_PATH=$VITE_BASE_PATH" >> "$GITHUB_ENV"
           echo "Building with VITE_BASE_PATH=$VITE_BASE_PATH"
           bun run build
           rm -rf dist/assets/aistudio
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
+
+      - name: E2E Offline PWA tests (Playwright)
+        run: |
+          bunx playwright install --with-deps chromium
+          E2E_BASE_PATH="$VITE_BASE_PATH" bun run test:e2e
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'

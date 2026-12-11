@@ -4,9 +4,10 @@ import {LISTENING_QUESTIONS} from '../data/listening';
 import type {AppState, ListeningType} from '../types';
 import {shuffleOptions} from '../utils/shuffle';
 import {
+  cleanupOldListeningAudioCaches,
   LISTENING_AUDIO_CACHE_NAME,
   playListeningAudio,
-  resolvePublicAssetUrl,
+  resolveVersionedListeningAudioUrl,
   speakDialogue,
   stopSpeaking,
 } from '../utils/tts';
@@ -61,7 +62,7 @@ export function ListeningView({
     () =>
       LISTENING_QUESTIONS.map((q) => q.audioUrl)
         .filter((u): u is string => Boolean(u))
-        .map((u) => resolvePublicAssetUrl(u)),
+        .map((u) => resolveVersionedListeningAudioUrl(u)),
     []
   );
 
@@ -72,6 +73,7 @@ export function ListeningView({
     let cancelled = false;
     void (async () => {
       try {
+        await cleanupOldListeningAudioCaches();
         const cache = await window.caches.open(LISTENING_AUDIO_CACHE_NAME);
         let hits = 0;
         for (const url of allAudioUrls) {

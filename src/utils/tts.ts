@@ -1,7 +1,11 @@
 import type {DialogueLine} from '../types';
 
 export function isTtsSupported(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
+  );
 }
 
 function pickJapaneseVoices(): {
@@ -24,11 +28,12 @@ function pickJapaneseVoices(): {
   return {female, male, narrator};
 }
 
-let fallbackAudio: HTMLAudioElement | null = null;
 let activeListeningAudio: HTMLAudioElement | null = null;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 
-export const LISTENING_AUDIO_CACHE_NAME = 'n2jago-listening-audio-v1';
+export const LISTENING_AUDIO_VERSION = '2';
+export const LISTENING_AUDIO_CACHE_PREFIX = 'n2jago-listening-audio-';
+export const LISTENING_AUDIO_CACHE_NAME = `${LISTENING_AUDIO_CACHE_PREFIX}v${LISTENING_AUDIO_VERSION}`;
 
 export function resolvePublicAssetUrl(relativePath: string): string {
   if (/^https?:\/\//i.test(relativePath) || relativePath.startsWith('/')) {
@@ -40,6 +45,34 @@ export function resolvePublicAssetUrl(relativePath: string): string {
     '/';
   const normalizedBase = base.endsWith('/') ? base : `${base}/`;
   return `${normalizedBase}${relativePath.replace(/^\/+/, '')}`;
+}
+
+/**
+ * Resolves a bundled listening MP3 URL with an explicit cache-busting version param
+ * matching `LISTENING_AUDIO_CACHE_NAME` so regenerated audio assets replace stale copies.
+ */
+export function resolveVersionedListeningAudioUrl(relativePath: string): string {
+  const baseUrl = resolvePublicAssetUrl(relativePath);
+  if (/[?&]v=/.test(baseUrl)) return baseUrl;
+  const sep = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${sep}v=${LISTENING_AUDIO_VERSION}`;
+}
+
+/**
+ * Deletes stale listening audio cache buckets from older audio versions.
+ */
+export async function cleanupOldListeningAudioCaches(): Promise<number> {
+  if (typeof window === 'undefined' || !('caches' in window)) return 0;
+  try {
+    const keys = await window.caches.keys();
+    const stale = keys.filter(
+      (k) => k.startsWith(LISTENING_AUDIO_CACHE_PREFIX) && k !== LISTENING_AUDIO_CACHE_NAME
+    );
+    await Promise.all(stale.map((k) => window.caches.delete(k)));
+    return stale.length;
+  } catch {
+    return 0;
+  }
 }
 
 export function stopListeningAudio(): void {
@@ -55,12 +88,13 @@ export function stopListeningAudio(): void {
 
 /**
  * Plays a pre-rendered dual-speaker listening MP3 track with playback speed,
- * live progress callback (0..1), and automatic cleanup handle.
+ * live progress callback (0..1), confirmed start callback, and cleanup handle.
  */
 export function playListeningAudio(
   audioUrl: string,
   options: {
     rate: number;
+    onPlayStart?: () => void;
     onProgress?: (progress: number, currentSec: number, durationSec: number) => void;
     onComplete?: () => void;
     onError?: () => void;
@@ -73,10 +107,25 @@ export function playListeningAudio(
   }
 
   let cancelled = false;
-  const audio = new Audio(resolvePublicAssetUrl(audioUrl));
+  let errorReported = false;
+  let playStartReported = false;
+  const audio = new Audio(resolveVersionedListeningAudioUrl(audioUrl));
   audio.preload = 'auto';
   audio.playbackRate = Math.max(0.6, Math.min(1.5, options.rate));
   activeListeningAudio = audio;
+
+  const reportError = () => {
+    if (cancelled || errorReported) return;
+    errorReported = true;
+    if (activeListeningAudio === audio) activeListeningAudio = null;
+    options.onError?.();
+  };
+
+  const reportStart = () => {
+    if (cancelled || playStartReported) return;
+    playStartReported = true;
+    options.onPlayStart?.();
+  };
 
   const emitProgress = () => {
     if (cancelled) return;
@@ -88,23 +137,23 @@ export function playListeningAudio(
 
   audio.ontimeupdate = emitProgress;
   audio.onloadedmetadata = emitProgress;
+  audio.onplaying = reportStart;
   audio.onended = () => {
     if (cancelled) return;
     if (activeListeningAudio === audio) activeListeningAudio = null;
     options.onProgress?.(1, audio.duration || 0, audio.duration || 0);
     options.onComplete?.();
   };
-  audio.onerror = () => {
-    if (cancelled) return;
-    if (activeListeningAudio === audio) activeListeningAudio = null;
-    options.onError?.();
-  };
+  audio.onerror = reportError;
 
-  audio.play().catch(() => {
-    if (cancelled) return;
-    if (activeListeningAudio === audio) activeListeningAudio = null;
-    options.onError?.();
-  });
+  audio
+    .play()
+    .then(() => {
+      reportStart();
+    })
+    .catch(() => {
+      reportError();
+    });
 
   return () => {
     cancelled = true;
@@ -120,46 +169,9 @@ export function playListeningAudio(
   };
 }
 
-function playGoogleTtsFallback(text: string, rate = 0.95, onEnd?: () => void): boolean {
-  if (typeof window === 'undefined' || typeof Audio === 'undefined') {
-    onEnd?.();
-    return false;
-  }
-  try {
-    if (fallbackAudio) {
-      fallbackAudio.pause();
-      fallbackAudio = null;
-    }
-    const audio = new Audio(
-      `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=ja&dt=t&q=${encodeURIComponent(text)}`
-    );
-    audio.playbackRate = Math.max(0.6, Math.min(1.4, rate));
-    if (onEnd) {
-      audio.onended = onEnd;
-      audio.onerror = onEnd;
-    }
-    fallbackAudio = audio;
-    audio.play().catch(() => {
-      onEnd?.();
-    });
-    return true;
-  } catch {
-    onEnd?.();
-    return false;
-  }
-}
-
 export function stopSpeaking(): void {
   activeUtterance = null;
   stopListeningAudio();
-  if (fallbackAudio) {
-    try {
-      fallbackAudio.pause();
-    } catch {
-      // Ignore pause error
-    }
-    fallbackAudio = null;
-  }
   if (!isTtsSupported()) return;
   try {
     window.speechSynthesis.cancel();
@@ -168,6 +180,10 @@ export function stopSpeaking(): void {
   }
 }
 
+/**
+ * Speaks Japanese text using only the browser's built-in Web Speech API
+ * (no external runtime TTS endpoint dependency).
+ */
 export function speakJapanese(
   text: string,
   options?: {rate?: number; pitch?: number; speaker?: 'F' | 'M' | 'N'; onEnd?: () => void}
@@ -183,11 +199,12 @@ export function speakJapanese(
     return false;
   }
 
-  const rate = options?.rate ?? 0.92;
   if (!isTtsSupported()) {
-    return playGoogleTtsFallback(clean, rate, options?.onEnd);
+    options?.onEnd?.();
+    return false;
   }
 
+  const rate = options?.rate ?? 0.92;
   const u = new SpeechSynthesisUtterance(clean);
   u.lang = 'ja-JP';
   u.rate = rate;
@@ -206,61 +223,63 @@ export function speakJapanese(
   }
 
   activeUtterance = u;
-  let started = false;
-  u.onstart = () => {
-    started = true;
-  };
-  u.onend = () => {
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (activeUtterance === u) activeUtterance = null;
     options?.onEnd?.();
   };
-  u.onerror = () => {
-    if (!started) {
-      playGoogleTtsFallback(clean, rate, options?.onEnd);
-    } else {
-      options?.onEnd?.();
-    }
-  };
+  u.onend = finish;
+  u.onerror = finish;
 
   try {
     if (window.speechSynthesis.paused) window.speechSynthesis.resume();
     window.speechSynthesis.speak(u);
-    if (!female && !male && !narrator) {
-      setTimeout(() => {
-        if (activeUtterance === u && !started && !window.speechSynthesis.speaking) {
-          playGoogleTtsFallback(clean, rate, options?.onEnd);
-        }
-      }, 550);
-    }
+    return true;
   } catch {
-    return playGoogleTtsFallback(clean, rate, options?.onEnd);
+    finish();
+    return false;
   }
-  return true;
 }
 
 /**
- * Plays a multi-speaker JLPT listening dialogue sequentially with distinct voice/pitch
- * per speaker (`F` female, `M` male, `N` narrator) and configurable speed (0.8x / 1.0x).
+ * Plays a multi-speaker JLPT listening dialogue sequentially via Web Speech API
+ * with distinct voice/pitch per speaker (`F` female, `M` male, `N` narrator)
+ * and confirmed start/error callbacks.
  */
 export function speakDialogue(
   lines: readonly DialogueLine[],
   options: {
     rate: number;
+    onPlayStart?: () => void;
     onLineStart?: (index: number) => void;
     onComplete?: () => void;
+    onError?: () => void;
   }
 ): () => void {
   if (!isTtsSupported() || lines.length === 0) {
-    options.onComplete?.();
+    options.onError?.();
     return () => {};
   }
 
   stopSpeaking();
   let cancelled = false;
+  let startedAny = false;
+  let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
   const {female, male, narrator} = pickJapaneseVoices();
+
+  const clearWatchdog = () => {
+    if (watchdogTimer !== null) {
+      clearTimeout(watchdogTimer);
+      watchdogTimer = null;
+    }
+  };
 
   const playNext = (idx: number) => {
     if (cancelled) return;
     if (idx >= lines.length) {
+      clearWatchdog();
       options.onComplete?.();
       return;
     }
@@ -282,22 +301,57 @@ export function speakDialogue(
       u.pitch = 1.0;
     }
 
+    u.onstart = () => {
+      if (cancelled) return;
+      clearWatchdog();
+      if (!startedAny) {
+        startedAny = true;
+        options.onPlayStart?.();
+      }
+    };
+
     u.onend = () => {
+      clearWatchdog();
       if (!cancelled) {
         setTimeout(() => playNext(idx + 1), 240);
       }
     };
     u.onerror = () => {
-      if (!cancelled) options.onComplete?.();
+      clearWatchdog();
+      if (cancelled) return;
+      if (!startedAny) {
+        options.onError?.();
+      } else {
+        options.onComplete?.();
+      }
     };
 
-    window.speechSynthesis.speak(u);
+    try {
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      window.speechSynthesis.speak(u);
+      if (idx === 0) {
+        watchdogTimer = setTimeout(() => {
+          if (!cancelled && !startedAny && !window.speechSynthesis.speaking) {
+            cancelled = true;
+            stopSpeaking();
+            options.onError?.();
+          }
+        }, 1500);
+      }
+    } catch {
+      clearWatchdog();
+      if (!cancelled) {
+        if (!startedAny) options.onError?.();
+        else options.onComplete?.();
+      }
+    }
   };
 
   playNext(0);
 
   return () => {
     cancelled = true;
+    clearWatchdog();
     stopSpeaking();
   };
 }

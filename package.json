@@ -10,7 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && eslint src && eslint firestore.rules",
     "lint:rules": "eslint firestore.rules",
-    "test": "tsx --test src/firebase.test.ts src/utils/srs.test.ts src/utils/jlptScoring.test.ts src/utils/syncMerge.test.ts src/utils/storage.test.ts src/utils/cloudSync.test.ts src/utils/examDraft.test.ts src/data/dataIntegrity.test.ts firestore.rules.test.ts",
+    "test": "tsx --test src/firebase.test.ts src/utils/srs.test.ts src/utils/jlptScoring.test.ts src/utils/syncMerge.test.ts src/utils/storage.test.ts src/utils/storageAndDecks.test.ts src/utils/cloudSync.test.ts src/utils/examDraft.test.ts src/utils/dokkaiHighlight.test.ts src/utils/mistakes.test.ts src/utils/productionMatch.test.ts src/utils/quizMultiModel.test.ts src/utils/shuffle.test.ts src/utils/vocabTopics.test.ts src/utils/tts.test.ts src/data/dataIntegrity.test.ts firestore.rules.test.ts",
     "test:ui": "vitest run",
     "test:e2e": "bash tests/e2e/offline.e2e.sh",
     "test:emulator": "tsx --test tests/firestore.emulator.test.ts",
@@ -27,7 +27,9 @@
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@playwright/cli": "0.1.22",
     "@tailwindcss/vite": "^4.3.3",
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
@@ -51,6 +53,9 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "@grpc/grpc-js": ">=1.12.6"
+    "@grpc/grpc-js": ">=1.12.6",
+    "eslint-plugin-jsx-a11y": {
+      "eslint": "$eslint"
+    }
   }
 }

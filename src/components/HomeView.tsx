@@ -56,8 +56,8 @@ export function HomeView({
 
   const masteredTotal =
     state.masteredKanji.length + state.masteredKotoba.length + state.learnedBunpou.length;
-  const lastMockScore =
-    state.mockHistory.length > 0 ? state.mockHistory[state.mockHistory.length - 1].totalScore : null;
+  const lastMock =
+    state.mockHistory.length > 0 ? state.mockHistory[state.mockHistory.length - 1] : null;
 
   const studyPlan = useMemo(
     () =>
@@ -67,10 +67,10 @@ export function HomeView({
         masteredCount: masteredTotal,
         dueTodayCount: dueQueue.dueIds.length,
         lastDiagnostic: state.lastDiagnostic,
-        lastMockScore,
+        lastMock: lastMock ? {totalScore: lastMock.totalScore, mode: lastMock.mode} : null,
         todayKey,
       }),
-    [state.examGoal, allStudyIds.length, masteredTotal, dueQueue.dueIds.length, state.lastDiagnostic, lastMockScore, todayKey]
+    [state.examGoal, allStudyIds.length, masteredTotal, dueQueue.dueIds.length, state.lastDiagnostic, lastMock, todayKey]
   );
 
   const dailyPct = Math.min(
@@ -284,15 +284,23 @@ export function HomeView({
               <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
                 <div>
                   <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Prediksi Kesiapan
+                    Indikator Progres (Non-Resmi)
                   </div>
                   <div className="mt-0.5 flex items-baseline gap-1.5 tabular">
-                    <span className="text-lg font-bold text-slate-900 dark:text-white">
-                      {studyPlan.readinessPct}%
-                    </span>
-                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                      {studyPlan.readinessLabel}
-                    </span>
+                    {studyPlan.readinessPct === null ? (
+                      <span className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                        {studyPlan.readinessLabel}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="text-lg font-bold text-slate-900 dark:text-white">
+                          {studyPlan.readinessPct}%
+                        </span>
+                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                          {studyPlan.readinessLabel}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div>
@@ -304,6 +312,12 @@ export function HomeView({
                   </div>
                 </div>
               </div>
+
+              {studyPlan.readinessNote && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {studyPlan.readinessNote}
+                </p>
+              )}
 
               <div className="text-xs text-slate-600 dark:text-slate-400">
                 <span className="font-semibold text-slate-800 dark:text-slate-200">Prioritas: </span>

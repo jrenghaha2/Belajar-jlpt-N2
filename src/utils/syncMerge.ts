@@ -474,3 +474,101 @@ export function mergeAppStatesWithLwwAndTombstones(
     ),
   };
 }
+
+export function resolveEffectiveProfile(
+  profile: AppState['profile'],
+  authDisplayName?: string | null
+): AppState['profile'] {
+  if (profile.displayName === 'Pembelajar N2' && authDisplayName) {
+    return {...profile, displayName: authDisplayName.slice(0, 60)};
+  }
+  return profile;
+}
+
+/**
+ * Reconciles a newly pulled cloud document against the LATEST local state (read AFTER
+ * network awaits finish) so local study actions performed during auth/network bootstrap
+ * are never overwritten by a stale pre-await snapshot.
+ */
+export function reconcilePulledCloudState(
+  latestLocal: AppState,
+  pulled: {exists: boolean; state: AppState | null},
+  authDisplayName?: string | null,
+  nowMs = Date.now()
+): AppState {
+  const effectiveProfile = resolveEffectiveProfile(latestLocal.profile, authDisplayName);
+  const localWithProfile: AppState =
+    effectiveProfile === latestLocal.profile
+      ? latestLocal
+      : {...latestLocal, profile: effectiveProfile};
+
+  if (pulled.exists && pulled.state) {
+    return mergeAppStatesWithLwwAndTombstones(localWithProfile, pulled.state, nowMs);
+  }
+  return localWithProfile;
+}
+
+export interface CloudSyncPushOutcome {
+  byteSize: number;
+  truncatedFields: string[];
+  nearLimit: boolean;
+}
+
+/**
+ * Coordinates pull -> fresh-local merge -> apply -> push (plus follow-up push if
+ * another local edit happened while push was in flight).
+ */
+export async function executeCloudBootstrapSync(params: {
+  getLatestLocal: () => AppState;
+  authDisplayName?: string | null;
+  pull: () => Promise<{exists: boolean; state: AppState | null}>;
+  applyMerged: (merged: AppState) => void;
+  push: (state: AppState, docExists: boolean) => Promise<CloudSyncPushOutcome>;
+  isCancelled?: () => boolean;
+  nowMs?: () => number;
+}): Promise<{
+  cancelled: boolean;
+  pushedState: AppState | null;
+  pushResult: CloudSyncPushOutcome | null;
+  docExists: boolean;
+}> {
+  const now = params.nowMs ?? Date.now;
+  const pulled = await params.pull();
+  if (params.isCancelled?.()) {
+    return {cancelled: true, pushedState: null, pushResult: null, docExists: pulled.exists};
+  }
+
+  // Re-read latest local state AFTER pull completes so concurrent edits survive
+  const merged = reconcilePulledCloudState(
+    params.getLatestLocal(),
+    pulled,
+    params.authDisplayName,
+    now()
+  );
+  const mergedSig = JSON.stringify(merged);
+  params.applyMerged(merged);
+
+  let finalPushRes = await params.push(merged, pulled.exists);
+  if (params.isCancelled?.()) {
+    return {cancelled: true, pushedState: merged, pushResult: finalPushRes, docExists: true};
+  }
+
+  // If the user edited local state again while push was in flight, merge & push the delta
+  let finalPushed = merged;
+  const postPushLocal = params.getLatestLocal();
+  if (JSON.stringify(postPushLocal) !== mergedSig) {
+    const converged = mergeAppStatesWithLwwAndTombstones(postPushLocal, merged, now());
+    if (JSON.stringify(converged) !== mergedSig) {
+      params.applyMerged(converged);
+      finalPushRes = await params.push(converged, true);
+      finalPushed = converged;
+    }
+  }
+
+  return {
+    cancelled: Boolean(params.isCancelled?.()),
+    pushedState: finalPushed,
+    pushResult: finalPushRes,
+    docExists: true,
+  };
+}

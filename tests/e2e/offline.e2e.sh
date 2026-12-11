@@ -2,7 +2,14 @@
 set -euo pipefail
 
 PORT="${E2E_PORT:-4173}"
-BASE_URL="http://127.0.0.1:${PORT}/"
+RAW_BASE_PATH="${E2E_BASE_PATH:-/}"
+# Normalize base path to always start and end with '/'
+BASE_PATH="/${RAW_BASE_PATH#/}"
+BASE_PATH="${BASE_PATH%/}/"
+if [[ "${BASE_PATH}" == "//" ]]; then
+  BASE_PATH="/"
+fi
+BASE_URL="http://127.0.0.1:${PORT}${BASE_PATH}"
 SERVER_PID=""
 
 cleanup() {
@@ -20,11 +27,12 @@ if [[ ! -f "dist/index.html" ]]; then
 fi
 
 echo "[e2e] Starting static preview server for dist/ on ${BASE_URL}..."
-node -e '
+E2E_PORT="${PORT}" E2E_NORMALIZED_BASE="${BASE_PATH}" node -e '
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve("dist");
+const base = process.env.E2E_NORMALIZED_BASE || "/";
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -39,7 +47,12 @@ const MIME = {
   ".ico": "image/x-icon",
 };
 const server = http.createServer((req, res) => {
-  const reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+  let reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (base !== "/" && reqPath.startsWith(base)) {
+    reqPath = "/" + reqPath.slice(base.length);
+  } else if (base !== "/" && reqPath === base.slice(0, -1)) {
+    reqPath = "/";
+  }
   let filePath = path.join(root, reqPath === "/" ? "index.html" : reqPath);
   if (!filePath.startsWith(root) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(root, "index.html");

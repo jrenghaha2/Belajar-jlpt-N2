@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 import {createDefaultState} from './storage';
 import {
+  executeCloudBootstrapSync,
   mergeAppStatesWithLwwAndTombstones,
   patchSyncMeta,
   recordTombstone,
@@ -199,5 +200,72 @@ describe('Multi-device LWW & Tombstone Sync Merge', () => {
     // Most recent entries survive the cap
     assert.ok(sanitized.tombstones.fresh_1049 !== undefined);
     assert.equal(sanitized.tombstones.fresh_0, undefined);
+  });
+
+  it('preserves concurrent local study edits made during delayed cloud pull and push (bootstrap race)', async () => {
+    const T1 = 1_750_000_000_000;
+    const T2 = T1 + 5_000;
+    const T3 = T2 + 5_000;
+
+    let liveLocalState = createDefaultState('2026-12-06');
+    liveLocalState.xp = 10;
+
+    const remoteCloudState = createDefaultState('2026-12-06');
+    remoteCloudState.xp = 50;
+    remoteCloudState.masteredKanji = ['k_remote'];
+    remoteCloudState.syncMeta = touchSyncField(remoteCloudState.syncMeta, 'mk:k_remote', T1);
+
+    const pushedSnapshots: typeof liveLocalState[] = [];
+
+    const result = await executeCloudBootstrapSync({
+      getLatestLocal: () => liveLocalState,
+      authDisplayName: 'Rina N2',
+      pull: async () => {
+        // Simulate user completing a flashcard review & adding a note while network pull is in flight
+        await Promise.resolve();
+        liveLocalState = {
+          ...liveLocalState,
+          xp: 35,
+          masteredKanji: ['k_local_during_pull'],
+          cardNotes: {k_local_during_pull: 'Catatan saat pull'},
+          syncMeta: patchSyncMeta(
+            liveLocalState.syncMeta,
+            {touch: ['mk:k_local_during_pull', 'note:k_local_during_pull']},
+            T2
+          ),
+        };
+        return {exists: true, state: remoteCloudState};
+      },
+      applyMerged: (merged) => {
+        liveLocalState = merged;
+      },
+      push: async (nextState) => {
+        pushedSnapshots.push(nextState);
+        // Simulate another local edit while the first push is in flight
+        if (pushedSnapshots.length === 1) {
+          await Promise.resolve();
+          liveLocalState = {
+            ...liveLocalState,
+            masteredKotoba: ['w_local_during_push'],
+            syncMeta: touchSyncField(liveLocalState.syncMeta, 'mw:w_local_during_push', T3),
+          };
+        }
+        return {byteSize: 1024, truncatedFields: [], nearLimit: false};
+      },
+      nowMs: () => T3,
+    });
+
+    assert.equal(result.cancelled, false);
+    assert.ok(result.pushedState);
+    // Remote progress survived
+    assert.ok(liveLocalState.masteredKanji.includes('k_remote'));
+    // Concurrent edit during pull survived (NOT overwritten by stale pre-await local state!)
+    assert.ok(liveLocalState.masteredKanji.includes('k_local_during_pull'));
+    assert.equal(liveLocalState.cardNotes.k_local_during_pull, 'Catatan saat pull');
+    // Concurrent edit during push triggered follow-up push and survived
+    assert.ok(liveLocalState.masteredKotoba.includes('w_local_during_push'));
+    assert.equal(pushedSnapshots.length, 2);
+    assert.ok(result.pushedState.masteredKotoba.includes('w_local_during_push'));
+    assert.equal(result.pushedState.profile.displayName, 'Rina N2');
   });
 });

@@ -6,16 +6,20 @@ export const EXAM_DRAFT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const MOCK_DRAFT_STORAGE_KEY = 'n2jago.draft.mock.v1';
 export const QUIZ_DRAFT_STORAGE_KEY = 'n2jago.draft.quiz.v1';
 
+export type MockExamScale = 'official_n2' | 'full_length' | 'mini';
+
 export interface MockExamDraft {
   version: number;
   savedAt: number;
   expiresAt: number;
-  examScale: 'full_length' | 'mini';
+  examScale: MockExamScale;
   examMode: 'written' | 'full';
   stage: 'sec1' | 'sec2' | 'sec3';
   seed: number;
   startedAt: number;
   secondsLeft: number;
+  /** Wall-clock deadline (epoch ms) for drift-free countdown and official JLPT N2 strict timing. */
+  sectionEndsAt?: number;
   sec1Ids: string[];
   sec2PassageIds: string[];
   sec3Ids: string[];
@@ -23,6 +27,30 @@ export interface MockExamDraft {
   sec2Ans: Record<string, number>;
   sec3Ans: Record<string, number>;
   sec3Plays: Record<string, number>;
+}
+
+/**
+ * Computes non-negative remaining seconds from a wall-clock deadline so backgrounded
+ * browser tabs do not suffer timer drift.
+ */
+export function computeRemainingSecondsFromDeadline(endsAt: number, now = Date.now()): number {
+  if (!Number.isFinite(endsAt)) return 0;
+  return Math.max(0, Math.ceil((endsAt - now) / 1000));
+}
+
+/**
+ * Resolves remaining seconds when resuming a saved Mock Exam draft:
+ * - `official_n2`: strict real-time wall-clock deadline (timer continues while closed)
+ * - `full_length` / `mini`: practice pause semantics (resumes from saved `secondsLeft`)
+ */
+export function resolveResumedSecondsLeft(
+  draft: Pick<MockExamDraft, 'examScale' | 'secondsLeft' | 'sectionEndsAt'>,
+  now = Date.now()
+): number {
+  if (draft.examScale === 'official_n2' && typeof draft.sectionEndsAt === 'number') {
+    return computeRemainingSecondsFromDeadline(draft.sectionEndsAt, now);
+  }
+  return Math.max(10, draft.secondsLeft);
 }
 
 export interface QuizSessionDraft {
@@ -83,12 +111,24 @@ export function parseMockExamDraft(raw: string | null, now = Date.now()): MockEx
     if (parsed.version !== EXAM_DRAFT_SCHEMA_VERSION) return null;
     if (typeof parsed.savedAt !== 'number' || typeof parsed.expiresAt !== 'number') return null;
     if (!Number.isFinite(parsed.expiresAt) || now > parsed.expiresAt) return null;
-    if (parsed.examScale !== 'full_length' && parsed.examScale !== 'mini') return null;
+    if (
+      parsed.examScale !== 'official_n2' &&
+      parsed.examScale !== 'full_length' &&
+      parsed.examScale !== 'mini'
+    ) {
+      return null;
+    }
     if (parsed.examMode !== 'written' && parsed.examMode !== 'full') return null;
     if (parsed.stage !== 'sec1' && parsed.stage !== 'sec2' && parsed.stage !== 'sec3') return null;
     if (typeof parsed.seed !== 'number' || !Number.isFinite(parsed.seed)) return null;
     if (typeof parsed.startedAt !== 'number' || !Number.isFinite(parsed.startedAt)) return null;
     if (typeof parsed.secondsLeft !== 'number' || !Number.isFinite(parsed.secondsLeft) || parsed.secondsLeft < 0) {
+      return null;
+    }
+    if (
+      parsed.sectionEndsAt !== undefined &&
+      (typeof parsed.sectionEndsAt !== 'number' || !Number.isFinite(parsed.sectionEndsAt))
+    ) {
       return null;
     }
     if (!isStringArray(parsed.sec1Ids) || parsed.sec1Ids.length === 0) return null;

@@ -21,7 +21,7 @@ export default defineConfig(() => {
           id: base,
           name: 'N2 Jago — Persiapan JLPT N2 & N3',
           short_name: 'N2 Jago',
-          description: 'Aplikasi belajar JLPT N2 & N3 offline dengan SRS penuh, Listening, Mock Exam 180 poin, Dokkai 30+ bacaan, dan Kanji per karakter.',
+          description: 'Aplikasi belajar JLPT N2 & N3 offline dengan SRS penuh, Listening, Mock Exam 180 poin, Dokkai 34 bacaan, dan Kanji per karakter.',
           theme_color: '#0f172a',
           background_color: '#f8fafc',
           display: 'standalone',
@@ -70,10 +70,10 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /\/audio\/listening\/.*\.mp3$/i,
+              urlPattern: /\/audio\/listening\/.*\.mp3(\?.*)?$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'n2jago-listening-audio-v1',
+                cacheName: 'n2jago-listening-audio-v2',
                 cacheableResponse: {statuses: [0, 200, 206]},
                 rangeRequests: true,
                 expiration: {maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 365},

@@ -5,7 +5,7 @@ Direktori ini menyimpan seluruh jejak audit otomatis dan keputusan bacaan untuk 
 ## Audit Konten Soal & Kunci
 - `content-audit.csv` — Daftar lengkap 111 temuan audit akurasi soal/opsi/penjelasan beserta tingkat (`tinggi`, `sedang`, `rendah`) dan status (`diterapkan` vs `ditunda`).
 - `content-audit-applied.csv` — Log 29 perubahan unik (mencakup seluruh 30 temuan `tinggi`) dengan nilai sebelum/sesudah dan alasan perubahan.
-- `content-audit-coverage.csv` — Ringkasan cakupan audit 100% pada 6 dataset soal (`DIAGNOSTIC_BANK`, `PRACTICE_QUESTIONS`, `DOKKAI_PASSAGES`, `LISTENING_QUESTIONS`, `KONTRAS_GROUPS`, dan `N2_EXAM_DRILLS`).
+- `content-audit-coverage.csv` — Ringkasan cakupan audit 100% pada 5 dataset soal (`DIAGNOSTIC_BANK`, `PRACTICE_QUESTIONS`, `DOKKAI_PASSAGES`, `LISTENING_QUESTIONS`, dan `KONTRAS_GROUPS`; total 715 butir). Dataset `N2_EXAM_DRILLS` (96 butir format resmi N2) belum termasuk dalam audit konten ini.
 
 ## Audit & Verifikasi Furigana
 - `furigana-scope.csv` — Pemetaan cakupan setiap field data (apakah tampil di UI dan apakah diberi `<ruby>`).

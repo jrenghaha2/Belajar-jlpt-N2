@@ -109,14 +109,122 @@ describe('Exam goal & auto study plan calculator', () => {
         },
         weakTags: [],
       },
-      lastMockScore: 108,
+      lastMock: {totalScore: 108, mode: 'full'},
       todayKey: '2026-11-30',
     });
 
     assert.equal(plan.daysRemaining, 90);
     assert.equal(plan.remainingItems, 600);
     assert.ok(plan.recommendedDailyNew >= 5 && plan.recommendedDailyNew <= 45);
-    assert.ok(plan.readinessPct > 0 && plan.readinessPct <= 100);
+    assert.ok(plan.readinessPct !== null && plan.readinessPct > 0 && plan.readinessPct <= 100);
     assert.ok(plan.priorityFocus.some((f) => f.includes('Kotoba N2') || f.includes('Bunpou N2')));
+  });
+
+  it('normalizes written mock (120/120) identically to full mock (180/180) and flags listening caveat', () => {
+    const baseGoal = {
+      targetLevel: 'N2' as const,
+      examDate: '2027-02-28',
+      dailyCardGoal: 25,
+      newCardsPerDay: 15,
+      weeklyDaysGoal: 5,
+      weeklyXpGoal: 500,
+    };
+    const diag = {
+      date: '2026-11-30',
+      totalCorrect: 24,
+      totalQuestions: 24,
+      byCategory: {
+        n3k: {correct: 4, total: 4},
+        n3v: {correct: 4, total: 4},
+        n3g: {correct: 4, total: 4},
+        n2k: {correct: 4, total: 4},
+        n2v: {correct: 4, total: 4},
+        n2g: {correct: 4, total: 4},
+      },
+      weakTags: [],
+    };
+
+    const writtenPerfect = computeAutoStudyPlan({
+      examGoal: baseGoal,
+      totalCurriculumItems: 800,
+      masteredCount: 800,
+      dueTodayCount: 0,
+      lastDiagnostic: diag,
+      lastMock: {totalScore: 120, mode: 'written'},
+      todayKey: '2026-11-30',
+    });
+    const fullPerfect = computeAutoStudyPlan({
+      examGoal: baseGoal,
+      totalCurriculumItems: 800,
+      masteredCount: 800,
+      dueTodayCount: 0,
+      lastDiagnostic: diag,
+      lastMock: {totalScore: 180, mode: 'full'},
+      todayKey: '2026-11-30',
+    });
+
+    assert.equal(writtenPerfect.readinessPct, 100);
+    assert.equal(fullPerfect.readinessPct, 100);
+    assert.equal(writtenPerfect.readinessLabel, 'Progres Sangat Baik');
+    assert.ok(writtenPerfect.readinessNote?.includes('listening'));
+    assert.equal(fullPerfect.readinessNote, null);
+  });
+
+  it('returns null readiness ("Belum cukup data") for brand-new account instead of fake 30%', () => {
+    const plan = computeAutoStudyPlan({
+      examGoal: {
+        targetLevel: 'N2',
+        examDate: '2027-02-28',
+        dailyCardGoal: 25,
+        newCardsPerDay: 15,
+        weeklyDaysGoal: 5,
+        weeklyXpGoal: 500,
+      },
+      totalCurriculumItems: 800,
+      masteredCount: 0,
+      dueTodayCount: 0,
+      lastDiagnostic: null,
+      lastMock: null,
+      todayKey: '2026-11-30',
+    });
+
+    assert.equal(plan.readinessPct, null);
+    assert.equal(plan.readinessLabel, 'Belum cukup data');
+    assert.ok(plan.readinessNote);
+  });
+
+  it('computes weighted readiness without injecting fake 0.5 mock score when only diagnostic exists', () => {
+    const plan = computeAutoStudyPlan({
+      examGoal: {
+        targetLevel: 'N2',
+        examDate: '2027-02-28',
+        dailyCardGoal: 25,
+        newCardsPerDay: 15,
+        weeklyDaysGoal: 5,
+        weeklyXpGoal: 500,
+      },
+      totalCurriculumItems: 800,
+      masteredCount: 0,
+      dueTodayCount: 0,
+      lastDiagnostic: {
+        date: '2026-11-30',
+        totalCorrect: 0,
+        totalQuestions: 24,
+        byCategory: {
+          n3k: {correct: 0, total: 4},
+          n3v: {correct: 0, total: 4},
+          n3g: {correct: 0, total: 4},
+          n2k: {correct: 0, total: 4},
+          n2v: {correct: 0, total: 4},
+          n2g: {correct: 0, total: 4},
+        },
+        weakTags: [],
+      },
+      lastMock: null,
+      todayKey: '2026-11-30',
+    });
+
+    assert.equal(plan.readinessPct, 0);
+    assert.equal(plan.readinessLabel, 'Tahap Awal');
   });
 });

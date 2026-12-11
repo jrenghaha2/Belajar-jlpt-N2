@@ -6,9 +6,12 @@ import {LISTENING_QUESTIONS} from '../data/listening';
 import type {AppState, DiagnosticQuestion, DokkaiPassage, ListeningQuestion, MockExamRecord} from '../types';
 import {
   clearMockExamDraft,
+  computeRemainingSecondsFromDeadline,
   loadMockExamDraft,
+  resolveResumedSecondsLeft,
   saveMockExamDraft,
   type MockExamDraft,
+  type MockExamScale,
 } from '../utils/examDraft';
 import {calculateJlptScore, calculateWrittenMockScore} from '../utils/jlptScoring';
 import type {MistakeInput} from '../utils/mistakes';
@@ -19,7 +22,6 @@ import {RubyText} from './ShellComponents';
 import {Jp} from './Jp';
 
 type MockStage = 'intro' | 'sec1' | 'sec2' | 'sec3' | 'result';
-type MockScale = 'full_length' | 'mini';
 
 interface ShuffledDiag extends DiagnosticQuestion {
   shuffled: ReturnType<typeof shuffleOptions>;
@@ -34,10 +36,17 @@ interface ShuffledListening extends ListeningQuestion {
   shuffled: ReturnType<typeof shuffleOptions>;
 }
 
-const SECTION_TIMERS_BY_SCALE: Record<MockScale, Record<'sec1' | 'sec2' | 'sec3', number>> = {
+const OFFICIAL_WRITTEN_COMBINED_SEC = 105 * 60; // Official JLPT N2: 105 min combined Language Knowledge + Reading
+
+const SECTION_TIMERS_BY_SCALE: Record<MockExamScale, Record<'sec1' | 'sec2' | 'sec3', number>> = {
+  official_n2: {
+    sec1: OFFICIAL_WRITTEN_COMBINED_SEC, // Shared 105-min written clock (言語知識 + 読解)
+    sec2: OFFICIAL_WRITTEN_COMBINED_SEC,
+    sec3: 50 * 60, // Official JLPT N2: 50 min Listening
+  },
   full_length: {
     sec1: 40 * 60, // 40 min Language Knowledge (40 items)
-    sec2: 35 * 60, // 35 min Reading (6 passages, 10-13 questions)
+    sec2: 35 * 60, // 35 min Reading (7+ passages, 11+ questions)
     sec3: 36 * 60, // 36 min Listening (24 items across all 4 JLPT types)
   },
   mini: {
@@ -45,6 +54,12 @@ const SECTION_TIMERS_BY_SCALE: Record<MockScale, Record<'sec1' | 'sec2' | 'sec3'
     sec2: 18 * 60, // 18 min Reading (3 passages)
     sec3: 22 * 60, // 22 min Listening (14 items)
   },
+};
+
+const SCALE_LABEL: Record<MockExamScale, string> = {
+  official_n2: 'Waktu Resmi JLPT N2 (105+50 mnt)',
+  full_length: 'Latihan Panjang',
+  mini: 'Latihan Mini',
 };
 
 export function MockExamView({
@@ -58,7 +73,7 @@ export function MockExamView({
   onAddMistakes?: (items: MistakeInput[]) => void;
   onSessionActiveChange?: (active: boolean) => void;
 }) {
-  const [examScale, setExamScale] = useState<MockScale>('full_length');
+  const [examScale, setExamScale] = useState<MockExamScale>('full_length');
   const [examMode, setExamMode] = useState<'written' | 'full'>('written');
   const [stage, setStage] = useState<MockStage>('intro');
   const [seed, setSeed] = useState(0);
@@ -71,15 +86,17 @@ export function MockExamView({
   const [sec2Ans, setSec2Ans] = useState<Record<string, number>>({});
   const [sec3Ans, setSec3Ans] = useState<Record<string, number>>({});
   const [sec3Plays, setSec3Plays] = useState<Record<string, number>>({});
+  const [audioErrorById, setAudioErrorById] = useState<Record<string, string>>({});
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [rate, setRate] = useState<0.8 | 1.0>(1.0);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [sectionEndsAt, setSectionEndsAt] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
   const [resultSummary, setResultSummary] = useState<{
     record: MockExamRecord;
     breakdown: ReturnType<typeof calculateJlptScore> & {maxTotal?: number};
     wrongIds: string[];
-    scale: MockScale;
+    scale: MockExamScale;
   } | null>(null);
 
   const cancelAudioRef = useRef<(() => void) | null>(null);
@@ -114,6 +131,7 @@ export function MockExamView({
       seed,
       startedAt,
       secondsLeft,
+      sectionEndsAt: sectionEndsAt > 0 ? sectionEndsAt : undefined,
       sec1Ids: sec1Items.map((q) => q.id),
       sec2PassageIds: sec2Items.map((b) => b.passage.id),
       sec3Ids: sec3Items.map((l) => l.id),
@@ -131,6 +149,7 @@ export function MockExamView({
     seed,
     startedAt,
     secondsLeft,
+    sectionEndsAt,
     sec1Items,
     sec2Items,
     sec3Items,
@@ -210,6 +229,13 @@ export function MockExamView({
       return;
     }
 
+    const now = Date.now();
+    const resumedSeconds = resolveResumedSecondsLeft(draft, now);
+    const resumedEndsAt =
+      draft.examScale === 'official_n2' && typeof draft.sectionEndsAt === 'number'
+        ? draft.sectionEndsAt
+        : now + resumedSeconds * 1000;
+
     setExamScale(draft.examScale);
     setExamMode(draft.examMode);
     setSeed(draft.seed);
@@ -220,8 +246,10 @@ export function MockExamView({
     setSec2Ans(draft.sec2Ans);
     setSec3Ans(draft.sec3Ans);
     setSec3Plays(draft.sec3Plays);
+    setAudioErrorById({});
     setStartedAt(draft.startedAt);
-    setSecondsLeft(Math.max(10, draft.secondsLeft));
+    setSectionEndsAt(resumedEndsAt);
+    setSecondsLeft(resumedSeconds);
     setResultSummary(null);
     setStage(draft.stage);
   };
@@ -235,8 +263,8 @@ export function MockExamView({
     clearMockExamDraft();
     setSavedDraft(null);
     const nextSeed = Date.now();
-    const isFullLength = examScale === 'full_length';
-    const langCount = isFullLength ? 40 : 15;
+    const isLongBank = examScale === 'full_length' || examScale === 'official_n2';
+    const langCount = isLongBank ? 40 : 15;
     const n2Lang = shuffleArray(
       DIAGNOSTIC_BANK.filter((q) => q.lv === state.examGoal.targetLevel)
     ).slice(0, langCount);
@@ -253,7 +281,7 @@ export function MockExamView({
     const infoPool = shuffleArray(DOKKAI_PASSAGES.filter((p) => p.lv === 'Informasi'));
 
     let pickedPassages: DokkaiPassage[];
-    if (isFullLength) {
+    if (isLongBank) {
       // Ensure >= 10 reading questions across all 5 JLPT N2 reading formats
       pickedPassages = [
         shortPool[0],
@@ -287,8 +315,8 @@ export function MockExamView({
       })),
     }));
 
-    // Listening: 24 items (6 per section) in Penuh mode, 14 items in Mini mode
-    const s3Pool = isFullLength
+    // Listening: 24 items (6 per section) in Long/Official mode, 14 items in Mini mode
+    const s3Pool = isLongBank
       ? [
           ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'kadai')).slice(0, 6),
           ...shuffleArray(LISTENING_QUESTIONS.filter((l) => l.type === 'point')).slice(0, 6),
@@ -306,6 +334,7 @@ export function MockExamView({
       shuffled: shuffleOptions(item.opts, item.a, `mock_s3_${nextSeed}_${i}`),
     }));
 
+    const startNow = Date.now();
     setSeed(nextSeed);
     setSec1Items(s1);
     setSec2Items(s2);
@@ -314,17 +343,28 @@ export function MockExamView({
     setSec2Ans({});
     setSec3Ans({});
     setSec3Plays({});
+    setAudioErrorById({});
     setResultSummary(null);
-    setStartedAt(Date.now());
+    setStartedAt(startNow);
+    setSectionEndsAt(startNow + activeTimers.sec1 * 1000);
     setSecondsLeft(activeTimers.sec1);
     setStage('sec1');
   };
 
-  const startSection = (next: 'sec2' | 'sec3') => {
+  const startSection = (next: 'sec1' | 'sec2' | 'sec3') => {
     cancelAudioRef.current?.();
     stopSpeaking();
     setPlayingId(null);
-    setSecondsLeft(activeTimers[next]);
+    // In Official JLPT N2 mode, sec1 (言語知識) and sec2 (読解) share ONE continuous 105-minute clock
+    const keepSharedWrittenClock =
+      examScale === 'official_n2' &&
+      (stage === 'sec1' || stage === 'sec2') &&
+      (next === 'sec1' || next === 'sec2');
+    if (!keepSharedWrittenClock) {
+      const dur = activeTimers[next];
+      setSectionEndsAt(Date.now() + dur * 1000);
+      setSecondsLeft(dur);
+    }
     setStage(next);
   };
 
@@ -445,6 +485,11 @@ export function MockExamView({
 
   useEffect(() => {
     timerExpireHandlerRef.current = () => {
+      if (examScale === 'official_n2' && (stage === 'sec1' || stage === 'sec2')) {
+        if (examMode === 'written') finishExam();
+        else startSection('sec3');
+        return;
+      }
       if (stage === 'sec1') startSection('sec2');
       else if (stage === 'sec2') {
         if (examMode === 'written') finishExam();
@@ -455,17 +500,29 @@ export function MockExamView({
     };
   });
 
+  // Drift-free wall-clock countdown (stays accurate even when tab is backgrounded)
   useEffect(() => {
     if (stage !== 'sec1' && stage !== 'sec2' && stage !== 'sec3') return;
-    if (secondsLeft <= 0) {
-      timerExpireHandlerRef.current();
-      return;
-    }
-    const t = window.setInterval(() => {
-      setSecondsLeft((s) => Math.max(0, s - 1));
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [stage, secondsLeft]);
+    if (sectionEndsAt <= 0) return;
+
+    const syncClock = () => {
+      const rem = computeRemainingSecondsFromDeadline(sectionEndsAt, Date.now());
+      setSecondsLeft(rem);
+      if (rem <= 0) {
+        timerExpireHandlerRef.current();
+      }
+    };
+
+    syncClock();
+    const interval = window.setInterval(syncClock, 500);
+    window.addEventListener('visibilitychange', syncClock);
+    window.addEventListener('focus', syncClock);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('visibilitychange', syncClock);
+      window.removeEventListener('focus', syncClock);
+    };
+  }, [stage, sectionEndsAt]);
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -481,24 +538,49 @@ export function MockExamView({
     }
     const used = sec3Plays[item.id] || 0;
     if (used >= 1) return; // Official JLPT strict 1x play limit in Mock Exam!
-    setSec3Plays((p) => ({...p, [item.id]: used + 1}));
+
+    setAudioErrorById((prev) => {
+      if (!prev[item.id]) return prev;
+      const next = {...prev};
+      delete next[item.id];
+      return next;
+    });
     setPlayingId(item.id);
+
+    let playQuotaConsumed = false;
+    const consumePlayQuotaOnce = () => {
+      if (playQuotaConsumed) return;
+      playQuotaConsumed = true;
+      setSec3Plays((p) => ({...p, [item.id]: (p[item.id] || 0) + 1}));
+    };
+
+    const handleAudioFailed = () => {
+      setPlayingId(null);
+      setAudioErrorById((prev) => ({
+        ...prev,
+        [item.id]:
+          'Audio gagal diputar (MP3 & suara perangkat tidak tersedia). Kuota 1x putar tidak dikurangi — silakan coba lagi.',
+      }));
+    };
+
+    const startTtsFallback = () => {
+      cancelAudioRef.current = speakDialogue(item.lines, {
+        rate,
+        onPlayStart: consumePlayQuotaOnce,
+        onComplete: () => setPlayingId(null),
+        onError: handleAudioFailed,
+      });
+    };
+
     if (item.audioUrl) {
       cancelAudioRef.current = playListeningAudio(item.audioUrl, {
         rate,
+        onPlayStart: consumePlayQuotaOnce,
         onComplete: () => setPlayingId(null),
-        onError: () => {
-          cancelAudioRef.current = speakDialogue(item.lines, {
-            rate,
-            onComplete: () => setPlayingId(null),
-          });
-        },
+        onError: startTtsFallback,
       });
     } else {
-      cancelAudioRef.current = speakDialogue(item.lines, {
-        rate,
-        onComplete: () => setPlayingId(null),
-      });
+      startTtsFallback();
     }
   };
 
@@ -509,7 +591,9 @@ export function MockExamView({
 
   if (stage === 'intro') {
     const isWritten = examMode === 'written';
+    const isOfficialN2 = examScale === 'official_n2';
     const isFullLength = examScale === 'full_length';
+    const isLongBank = isOfficialN2 || isFullLength;
     const passText = isWritten
       ? state.examGoal.targetLevel === 'N2'
         ? '≥60/120'
@@ -533,7 +617,7 @@ export function MockExamView({
                   <span>Lanjutkan ujian</span>
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
-                  Sesi Mock Exam ({savedDraft.examScale === 'full_length' ? 'Paket Penuh' : 'Paket Mini'} ·{' '}
+                  Sesi Mock Exam ({SCALE_LABEL[savedDraft.examScale]} ·{' '}
                   {savedDraft.examMode === 'full' ? '180 Poin' : '120 Poin'}) tersimpan pada{' '}
                   <strong>
                     {savedDraft.stage === 'sec1'
@@ -542,11 +626,16 @@ export function MockExamView({
                         ? 'Bagian 2 (読解)'
                         : 'Bagian 3 (聴解)'}
                   </strong>{' '}
-                  · Sisa waktu {formatTimer(savedDraft.secondsLeft)} ·{' '}
+                  · Sisa waktu {formatTimer(resolveResumedSecondsLeft(savedDraft))} ·{' '}
                   {Object.keys(savedDraft.sec1Ans).length +
                     Object.keys(savedDraft.sec2Ans).length +
                     Object.keys(savedDraft.sec3Ans).length}{' '}
-                  jawaban terjawab.
+                  jawaban terjawab.{' '}
+                  <span className="opacity-85">
+                    {savedDraft.examScale === 'official_n2'
+                      ? '(Timer real-time tetap berjalan saat halaman ditutup)'
+                      : '(Timer dijeda saat halaman ditutup)'}
+                  </span>
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -573,9 +662,11 @@ export function MockExamView({
 
         <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs font-semibold tracking-wider text-sky-600 uppercase dark:text-sky-400">
-            {isFullLength
-              ? 'Paket Penuh (Validasi Estimasi Linear)'
-              : 'Paket Mini (Latihan Cepat · Skor Indikatif)'}
+            {isOfficialN2
+              ? 'Mode Waktu Resmi JLPT N2 (105 mnt Tulis + 50 mnt Listening)'
+              : isFullLength
+                ? 'Latihan Panjang (Estimasi Linear Non-IRT)'
+                : 'Latihan Mini (Cepat · Skor Indikatif)'}
             {' · '}
             {isWritten ? '2 Bagian · 120 Poin' : '3 Bagian + Audio · 180 Poin'}
           </div>
@@ -583,18 +674,31 @@ export function MockExamView({
             Mock Exam JLPT {state.examGoal.targetLevel} (<span className="jp" lang="ja">模擬試験</span>)
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            {isFullLength
-              ? `Jumlah soal diperbesar agar tiap soal hanya menggeser skor ±1,5–5 poin (batas referensi ${passText} serta tiap bagian ≥19/60). Semua soal salah otomatis masuk SRS & Bank Salah.`
-              : `Latihan singkat untuk pemanasan. Karena jumlah soal sedikit, hasil Paket Mini hanya menampilkan skor indikatif (tidak menerbitkan lencana estimasi lulus).`}
+            {isOfficialN2
+              ? `Mengikuti struktur waktu resmi JLPT N2: 105 menit gabungan untuk 言語知識 & 読解 (bebas berpindah antar dua bagian) serta 50 menit untuk 聴解. Timer berjalan real-time. Batas referensi ${passText} & tiap bagian ≥19/60.`
+              : isFullLength
+                ? `Paket latihan panjang dengan jumlah soal diperbesar agar tiap soal menggeser skor ±1,5–5 poin (batas referensi ${passText} serta tiap bagian ≥19/60). Semua soal salah otomatis masuk SRS & Bank Salah.`
+                : `Latihan singkat untuk pemanasan. Karena jumlah soal terbatas, hasil Latihan Mini hanya menampilkan skor indikatif.`}
           </p>
 
-          {/* Scale Selector: Paket Penuh vs Paket Mini */}
+          {/* Scale Selector: Waktu Resmi JLPT N2 vs Latihan Panjang vs Latihan Mini */}
           <div className="mt-4 space-y-2.5">
             <div>
               <div className="mb-1.5 text-[11px] font-bold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-                1. Pilih Panjang Paket
+                1. Pilih Mode Waktu &amp; Panjang Paket
               </div>
               <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih panjang paket Mock Exam">
+                <button
+                  type="button"
+                  onClick={() => setExamScale('official_n2')}
+                  className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+                    isOfficialN2
+                      ? 'border-sky-600 bg-sky-600 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  Waktu Resmi JLPT N2 · 105 + 50 Menit
+                </button>
                 <button
                   type="button"
                   onClick={() => setExamScale('full_length')}
@@ -604,18 +708,18 @@ export function MockExamView({
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                   }`}
                 >
-                  Paket Penuh · Validasi (Disarankan)
+                  Latihan Panjang · Estimasi Linear
                 </button>
                 <button
                   type="button"
                   onClick={() => setExamScale('mini')}
                   className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
-                    !isFullLength
+                    examScale === 'mini'
                       ? 'border-sky-600 bg-sky-600 text-white'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                   }`}
                 >
-                  Paket Mini · Cepat (Indikatif)
+                  Latihan Mini · Cepat (Indikatif)
                 </button>
               </div>
             </div>
@@ -657,9 +761,11 @@ export function MockExamView({
                 1. 言語知識 (文字・語彙・文法)
               </div>
               <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
-                {isFullLength
-                  ? '40 soal · 40 menit · ±1,5 poin/soal'
-                  : '15 soal · 15 menit · ±4,0 poin/soal'}
+                {isOfficialN2
+                  ? '40 soal · 105 menit gabungan dengan 読解'
+                  : isFullLength
+                    ? '40 soal · 40 menit · ±1,5 poin/soal'
+                    : '15 soal · 15 menit · ±4,0 poin/soal'}
               </div>
             </div>
             <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
@@ -667,9 +773,11 @@ export function MockExamView({
                 2. 読解 (Reading)
               </div>
               <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
-                {isFullLength
-                  ? '7 bacaan (11+ soal) · 35 menit · ±5 poin/soal'
-                  : '3 bacaan (~5 soal) · 18 menit · ±12 poin/soal'}
+                {isOfficialN2
+                  ? '7 bacaan (11+ soal) · berbagi timer 105 menit'
+                  : isFullLength
+                    ? '7 bacaan (11+ soal) · 35 menit · ±5 poin/soal'
+                    : '3 bacaan (~5 soal) · 18 menit · ±12 poin/soal'}
               </div>
             </div>
             {!isWritten && (
@@ -678,9 +786,11 @@ export function MockExamView({
                   3. 聴解 (Audio Dua Suara)
                 </div>
                 <div className="mt-1 text-xs text-slate-500 tabular dark:text-slate-400">
-                  {isFullLength
-                    ? '24 soal (4 tipe JLPT) · 1x putar · 36 menit'
-                    : '14 soal (4 tipe JLPT) · 1x putar · 22 menit'}
+                  {isOfficialN2
+                    ? '24 soal (4 tipe JLPT) · 1x putar · 50 menit'
+                    : isLongBank
+                      ? '24 soal (4 tipe JLPT) · 1x putar · 36 menit'
+                      : '14 soal (4 tipe JLPT) · 1x putar · 22 menit'}
                 </div>
               </div>
             )}
@@ -690,9 +800,10 @@ export function MockExamView({
           <div className="mt-4 flex items-start gap-2 rounded-lg border border-slate-200/80 bg-slate-50/90 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
             <span>
-              <strong>Catatan Penilaian Estimasi Linear:</strong> Skor dihitung secara proporsional
-              (jumlah benar ÷ total soal × 60). Ujian JLPT resmi menggunakan penyetaraan statistik
-              (IRT/equating), sehingga angka di sini bersifat estimasi latihan.
+              <strong>Catatan Penilaian Estimasi Linear (Belum Terkalibrasi):</strong> Skor dihitung
+              secara proporsional (jumlah benar ÷ total soal × 60). Ujian JLPT resmi menggunakan
+              penyetaraan statistik (IRT/equating), sehingga hasil di sini bukan sertifikasi atau
+              prediksi kelulusan resmi.
             </span>
           </div>
 
@@ -702,7 +813,7 @@ export function MockExamView({
               onClick={startExam}
               className="rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-700"
             >
-              Mulai {isFullLength ? 'Paket Penuh' : 'Paket Mini'} ({isWritten ? '120 Poin' : '180 Poin'})
+              Mulai {SCALE_LABEL[examScale]} ({isWritten ? '120 Poin' : '180 Poin'})
             </button>
             <span className="text-xs text-slate-500 tabular dark:text-slate-400">
               Riwayat ujian: {state.mockHistory.length}x · Skor tertinggi: {state.records.bestMockScore}
@@ -795,8 +906,9 @@ export function MockExamView({
             <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                Paket Mini memiliki jumlah soal terbatas sehingga 1 soal menggeser skor cukup besar.
-                Gunakan <strong>Paket Penuh (Validasi)</strong> untuk evaluasi kelayakan lulus yang lebih stabil.
+                Latihan Mini memiliki jumlah soal terbatas sehingga 1 soal menggeser skor cukup besar.
+                Gunakan <strong>Waktu Resmi JLPT N2 (105+50 mnt)</strong> atau{' '}
+                <strong>Latihan Panjang</strong> untuk simulasi yang lebih stabil.
               </span>
             </div>
           )}
@@ -890,7 +1002,38 @@ export function MockExamView({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {examScale === 'official_n2' && (stage === 'sec1' || stage === 'sec2') && (
+            <div
+              className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold dark:border-slate-700 dark:bg-slate-800"
+              role="group"
+              aria-label="Navigasi bagian tulis 105 menit"
+            >
+              <button
+                type="button"
+                onClick={() => startSection('sec1')}
+                className={`rounded-md px-2.5 py-1 transition ${
+                  stage === 'sec1'
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                1. 言語知識
+              </button>
+              <button
+                type="button"
+                onClick={() => startSection('sec2')}
+                className={`rounded-md px-2.5 py-1 transition ${
+                  stage === 'sec2'
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                2. 読解
+              </button>
+            </div>
+          )}
+
           <div
             className={`mono flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-bold ${
               secondsLeft <= 120
@@ -1134,6 +1277,16 @@ export function MockExamView({
                     </span>
                   </button>
                 </div>
+
+                {audioErrorById[item.id] && (
+                  <div
+                    role="alert"
+                    className="mt-2 flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{audioErrorById[item.id]}</span>
+                  </div>
+                )}
 
                 <Jp as="p" className="mt-2 text-xs text-slate-600 dark:text-slate-400">
                   <RubyText html={item.situation} showFurigana={state.furigana.quiz} />

@@ -91,10 +91,10 @@ export function calculateJlptScore(
 
   let gradeLabel = 'Perlu Penguatan';
   if (isIndicativeOnly) {
-    gradeLabel = 'Skor Indikatif (Paket Mini · Belum Valid untuk Prediksi Lulus)';
-  } else if (passed && totalScore >= 145) gradeLabel = 'Estimasi Sangat Kuat';
-  else if (passed && totalScore >= 115) gradeLabel = 'Estimasi Siap Ujian';
-  else if (passed) gradeLabel = 'Estimasi Batas Aman';
+    gradeLabel = 'Skor Indikatif (Latihan Mini · Jumlah Soal Terbatas)';
+  } else if (passed && totalScore >= 145) gradeLabel = 'Estimasi Linear Tinggi';
+  else if (passed && totalScore >= 115) gradeLabel = 'Estimasi Linear Baik';
+  else if (passed) gradeLabel = 'Estimasi Linear di Atas Referensi';
   else if (totalPassed && !(langPassed && readingPassed && listeningPassed)) {
     gradeLabel = 'Skor Total Cukup, Ada Bagian < 19';
   }
@@ -160,10 +160,10 @@ export function calculateWrittenMockScore(
 
   let gradeLabel = 'Perlu Penguatan';
   if (isIndicativeOnly) {
-    gradeLabel = 'Skor Indikatif (Paket Mini · Belum Valid untuk Prediksi Lulus)';
-  } else if (passed && totalScore >= 98) gradeLabel = 'Estimasi Sangat Kuat';
-  else if (passed && totalScore >= 78) gradeLabel = 'Estimasi Siap Ujian';
-  else if (passed) gradeLabel = 'Estimasi Batas Aman';
+    gradeLabel = 'Skor Indikatif (Latihan Mini · Jumlah Soal Terbatas)';
+  } else if (passed && totalScore >= 98) gradeLabel = 'Estimasi Linear Tinggi (Tulis)';
+  else if (passed && totalScore >= 78) gradeLabel = 'Estimasi Linear Baik (Tulis)';
+  else if (passed) gradeLabel = 'Estimasi Linear di Atas Referensi (Tulis)';
   else if (totalPassed && !(langPassed && readingPassed)) {
     gradeLabel = 'Skor Total Cukup, Ada Bagian < 19';
   }
@@ -189,21 +189,30 @@ export function calculateWrittenMockScore(
   };
 }
 
+export interface StudyPlanMockSummary {
+  totalScore: number;
+  mode?: 'written' | 'full';
+}
+
 export interface StudyPlanSummary {
   daysRemaining: number;
   remainingItems: number;
   recommendedDailyNew: number;
   recommendedDailyReviews: number;
-  readinessPct: number;
+  /** Local heuristic progress index (0-100), or null when there is not enough user data yet. */
+  readinessPct: number | null;
   readinessLabel: string;
+  /** Optional caveat (e.g. written-only mock does not measure listening, or no assessment taken yet). */
+  readinessNote: string | null;
   priorityFocus: string[];
 }
 
 /**
- * Computes an automatic daily study plan & JLPT readiness prediction from:
+ * Computes an automatic daily study plan & uncalibrated local progress heuristic from:
  * - target exam date & level
  * - total curriculum items vs already mastered/reviewed items
  * - diagnostic accuracy (if available)
+ * - latest mock exam score normalized by mode (written: /120, full: /180)
  */
 export function computeAutoStudyPlan(params: {
   examGoal: ExamGoal;
@@ -211,7 +220,10 @@ export function computeAutoStudyPlan(params: {
   masteredCount: number;
   dueTodayCount: number;
   lastDiagnostic: DiagnosticResult | null;
-  lastMockScore: number | null;
+  lastMock?: StudyPlanMockSummary | null;
+  /** @deprecated Prefer `lastMock: {totalScore, mode}` so written (/120) vs full (/180) is normalized accurately. */
+  lastMockScore?: number | null;
+  lastMockMode?: 'written' | 'full';
   todayKey?: string;
 }): StudyPlanSummary {
   const todayKey = params.todayKey ?? toDateKey();
@@ -232,14 +244,17 @@ export function computeAutoStudyPlan(params: {
 
   const coverageRatio =
     params.totalCurriculumItems > 0
-      ? Math.min(1, params.masteredCount / params.totalCurriculumItems)
+      ? Math.min(1, Math.max(0, params.masteredCount / params.totalCurriculumItems))
       : 0;
 
-  let diagRatio = 0.5;
+  let diagRatio: number | null = null;
   const priorityFocus: string[] = [];
 
   if (params.lastDiagnostic && params.lastDiagnostic.totalQuestions > 0) {
-    diagRatio = params.lastDiagnostic.totalCorrect / params.lastDiagnostic.totalQuestions;
+    diagRatio = Math.min(
+      1,
+      Math.max(0, params.lastDiagnostic.totalCorrect / params.lastDiagnostic.totalQuestions)
+    );
     const catNames: Record<string, string> = {
       n3k: 'Kanji N3',
       n3v: 'Kotoba N3',
@@ -262,17 +277,54 @@ export function computeAutoStudyPlan(params: {
     priorityFocus.push('Ambil Tes Diagnostik untuk pemetaan kelemahan');
   }
 
-  const mockRatio =
-    params.lastMockScore !== null ? Math.min(1, params.lastMockScore / 180) : diagRatio;
+  const resolvedMock: StudyPlanMockSummary | null =
+    params.lastMock !== undefined
+      ? params.lastMock
+      : params.lastMockScore !== undefined && params.lastMockScore !== null
+        ? {totalScore: params.lastMockScore, mode: params.lastMockMode ?? 'full'}
+        : null;
 
-  const readinessPct = Math.round(
-    (coverageRatio * 0.4 + diagRatio * 0.3 + mockRatio * 0.3) * 100
-  );
+  let mockRatio: number | null = null;
+  let mockIsWrittenOnly = false;
+  if (resolvedMock !== null) {
+    const mode = resolvedMock.mode ?? 'full';
+    const maxScore = mode === 'written' ? 120 : 180;
+    mockRatio = Math.min(1, Math.max(0, resolvedMock.totalScore / maxScore));
+    mockIsWrittenOnly = mode === 'written';
+  }
 
-  let readinessLabel = 'Tahap Fondasi';
-  if (readinessPct >= 80) readinessLabel = 'Siap Lulus Tinggi';
-  else if (readinessPct >= 62) readinessLabel = 'Jalur Tepat';
-  else if (readinessPct >= 40) readinessLabel = 'Berkembang';
+  const hasAnyData = params.masteredCount > 0 || diagRatio !== null || mockRatio !== null;
+
+  let readinessPct: number | null = null;
+  let readinessLabel = 'Belum cukup data';
+  let readinessNote: string | null = null;
+
+  if (!hasAnyData) {
+    readinessNote = 'Belum ada data belajar, diagnostik, atau mock exam.';
+  } else {
+    let weightedSum = coverageRatio * 0.4;
+    let totalWeight = 0.4;
+    if (diagRatio !== null) {
+      weightedSum += diagRatio * 0.3;
+      totalWeight += 0.3;
+    }
+    if (mockRatio !== null) {
+      weightedSum += mockRatio * 0.3;
+      totalWeight += 0.3;
+    }
+    readinessPct = Math.round((weightedSum / totalWeight) * 100);
+
+    if (readinessPct >= 80) readinessLabel = 'Progres Sangat Baik';
+    else if (readinessPct >= 62) readinessLabel = 'Jalur Baik';
+    else if (readinessPct >= 40) readinessLabel = 'Berkembang';
+    else readinessLabel = 'Tahap Awal';
+
+    if (mockIsWrittenOnly) {
+      readinessNote = 'Mock tulis tidak mengukur kesiapan listening.';
+    } else if (diagRatio === null && mockRatio === null) {
+      readinessNote = 'Baru berdasarkan cakupan materi; ambil diagnostik atau mock untuk gambaran lebih utuh.';
+    }
+  }
 
   return {
     daysRemaining,
@@ -281,6 +333,7 @@ export function computeAutoStudyPlan(params: {
     recommendedDailyReviews,
     readinessPct,
     readinessLabel,
+    readinessNote,
     priorityFocus: priorityFocus.length > 0 ? priorityFocus : ['Pertahankan ritme review SRS harian'],
   };
 }

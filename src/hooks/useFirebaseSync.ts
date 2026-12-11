@@ -15,6 +15,7 @@ import {
   subscribeCloudProgress,
 } from '../utils/cloudSync';
 import {mergeAppStates} from '../utils/storage';
+import {executeCloudBootstrapSync, resolveEffectiveProfile} from '../utils/syncMerge';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
@@ -201,45 +202,37 @@ export function useFirebaseSync({
         await ensureAuthTokenReady(activeUser);
         if (cancelled) return;
 
-        const localCurrent = stateRef.current;
-        const effectiveProfile =
-          localCurrent.profile.displayName === 'Pembelajar N2' && activeUser.displayName
-            ? {...localCurrent.profile, displayName: activeUser.displayName.slice(0, 60)}
-            : localCurrent.profile;
+        const initialProfile = resolveEffectiveProfile(
+          stateRef.current.profile,
+          activeUser.displayName
+        );
 
         // 1. Ensure parent /users/{uid} exists before accessing /progress/main (Master Gate)
-        await ensureUserProfileDoc(activeUser, effectiveProfile);
+        await ensureUserProfileDoc(activeUser, initialProfile);
         profileDocEnsuredUidRef.current = activeUser.uid;
-        lastSyncedProfileSigRef.current = JSON.stringify(effectiveProfile);
+        lastSyncedProfileSigRef.current = JSON.stringify(initialProfile);
         if (cancelled) return;
 
-        // 2. Pull existing cloud progress
-        const pulled = await pullCloudProgress(activeUser.uid);
-        if (cancelled) return;
+        // 2-3. Pull, merge against LATEST stateRef.current (post-await), apply, and push
+        const syncRes = await executeCloudBootstrapSync({
+          getLatestLocal: () => stateRef.current,
+          authDisplayName: activeUser.displayName,
+          pull: () => pullCloudProgress(activeUser.uid),
+          applyMerged: (merged) => {
+            suppressNextPushRef.current = true;
+            stateRef.current = merged;
+            applySyncedRef.current(merged);
+          },
+          push: (nextState, docExists) =>
+            pushCloudProgress(activeUser.uid, nextState, docExists),
+          isCancelled: () => cancelled,
+        });
+        if (syncRes.cancelled || !syncRes.pushedState || !syncRes.pushResult) return;
+        warnIfPayloadConstrained(syncRes.pushResult);
 
-        let merged: AppState;
-        if (pulled.exists && pulled.state) {
-          cloudDocExistsRef.current = true;
-          merged = mergeAppStates(
-            {...localCurrent, profile: effectiveProfile},
-            pulled.state
-          );
-        } else {
-          cloudDocExistsRef.current = false;
-          merged = {...localCurrent, profile: effectiveProfile};
-        }
-
-        suppressNextPushRef.current = true;
-        applySyncedRef.current(merged);
-
-        // 3. Push merged state so both local & cloud hold the complete combined progress
-        const pushRes = await pushCloudProgress(activeUser.uid, merged, cloudDocExistsRef.current);
-        if (cancelled) return;
-        warnIfPayloadConstrained(pushRes);
-
-        cloudDocExistsRef.current = true;
+        cloudDocExistsRef.current = syncRes.docExists;
         hydratedUidRef.current = activeUser.uid;
-        lastPushedSigRef.current = JSON.stringify(merged);
+        lastPushedSigRef.current = JSON.stringify(syncRes.pushedState);
         setLastSyncedAt(new Date().toISOString());
         setSyncStatus('synced');
 
@@ -370,37 +363,39 @@ export function useFirebaseSync({
     try {
       await ensureAuthTokenReady(activeUser);
 
-      const localCurrent = stateRef.current;
-      const effectiveProfile =
-        localCurrent.profile.displayName === 'Pembelajar N2' && activeUser.displayName
-          ? {...localCurrent.profile, displayName: activeUser.displayName.slice(0, 60)}
-          : localCurrent.profile;
+      const initialProfile = resolveEffectiveProfile(
+        stateRef.current.profile,
+        activeUser.displayName
+      );
 
-      const currentProfileSig = JSON.stringify(effectiveProfile);
+      const currentProfileSig = JSON.stringify(initialProfile);
       if (
         profileDocEnsuredUidRef.current !== activeUser.uid ||
         currentProfileSig !== lastSyncedProfileSigRef.current
       ) {
-        await ensureUserProfileDoc(activeUser, effectiveProfile);
+        await ensureUserProfileDoc(activeUser, initialProfile);
         profileDocEnsuredUidRef.current = activeUser.uid;
         lastSyncedProfileSigRef.current = currentProfileSig;
       }
 
-      const pulled = await pullCloudProgress(activeUser.uid);
-      const merged =
-        pulled.exists && pulled.state
-          ? mergeAppStates({...localCurrent, profile: effectiveProfile}, pulled.state)
-          : {...localCurrent, profile: effectiveProfile};
+      const syncRes = await executeCloudBootstrapSync({
+        getLatestLocal: () => stateRef.current,
+        authDisplayName: activeUser.displayName,
+        pull: () => pullCloudProgress(activeUser.uid),
+        applyMerged: (merged) => {
+          suppressNextPushRef.current = true;
+          stateRef.current = merged;
+          applySyncedRef.current(merged);
+        },
+        push: (nextState, docExists) =>
+          pushCloudProgress(activeUser.uid, nextState, docExists),
+      });
+      if (!syncRes.pushedState || !syncRes.pushResult) return;
+      warnIfPayloadConstrained(syncRes.pushResult);
 
-      suppressNextPushRef.current = true;
-      applySyncedRef.current(merged);
-
-      const pushRes = await pushCloudProgress(activeUser.uid, merged, pulled.exists);
-      warnIfPayloadConstrained(pushRes);
-
-      cloudDocExistsRef.current = true;
+      cloudDocExistsRef.current = syncRes.docExists;
       hydratedUidRef.current = activeUser.uid;
-      lastPushedSigRef.current = JSON.stringify(merged);
+      lastPushedSigRef.current = JSON.stringify(syncRes.pushedState);
       setLastSyncedAt(new Date().toISOString());
       setSyncStatus('synced');
 

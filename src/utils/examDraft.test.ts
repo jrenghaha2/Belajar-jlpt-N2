@@ -3,12 +3,14 @@ import {describe, it} from 'node:test';
 import {
   clearMockExamDraft,
   clearQuizDraft,
+  computeRemainingSecondsFromDeadline,
   EXAM_DRAFT_SCHEMA_VERSION,
   EXAM_DRAFT_TTL_MS,
   loadMockExamDraft,
   loadQuizDraft,
   MOCK_DRAFT_STORAGE_KEY,
   QUIZ_DRAFT_STORAGE_KEY,
+  resolveResumedSecondsLeft,
   saveMockExamDraft,
   saveQuizDraft,
   type DraftStorageLike,
@@ -191,5 +193,55 @@ describe('examDraft — Versioned Local Draft Storage (Mock Exam & Multi-Model Q
     assert.equal(store.map.has(QUIZ_DRAFT_STORAGE_KEY), false);
 
     clearQuizDraft(store);
+  });
+
+  it('supports official_n2 scale with strict wall-clock deadline and paused practice resume', () => {
+    const store = createMemoryStorage();
+    const t0 = 1_750_000_000_000;
+    const deadline = t0 + 105 * 60 * 1000; // 105 min combined Language + Reading
+
+    const saved = saveMockExamDraft(
+      {
+        examScale: 'official_n2',
+        examMode: 'full',
+        stage: 'sec1',
+        seed: 555,
+        startedAt: t0,
+        secondsLeft: 105 * 60,
+        sectionEndsAt: deadline,
+        sec1Ids: ['n2v1'],
+        sec2PassageIds: ['r1'],
+        sec3Ids: ['ls_k1'],
+        sec1Ans: {},
+        sec2Ans: {},
+        sec3Ans: {},
+        sec3Plays: {},
+      },
+      t0,
+      store
+    );
+    assert.ok(saved);
+
+    const loaded = loadMockExamDraft(t0 + 10 * 60 * 1000, store);
+    assert.ok(loaded);
+    assert.equal(loaded.examScale, 'official_n2');
+    assert.equal(loaded.sectionEndsAt, deadline);
+
+    // 10 minutes later, official_n2 strictly deducts wall-clock elapsed time
+    assert.equal(
+      resolveResumedSecondsLeft(loaded, t0 + 10 * 60 * 1000),
+      95 * 60
+    );
+    // Past deadline returns 0
+    assert.equal(computeRemainingSecondsFromDeadline(deadline, deadline + 5_000), 0);
+
+    // Practice mode preserves paused secondsLeft
+    assert.equal(
+      resolveResumedSecondsLeft(
+        {examScale: 'full_length', secondsLeft: 1200, sectionEndsAt: t0 + 1200 * 1000},
+        t0 + 600 * 1000
+      ),
+      1200
+    );
   });
 });

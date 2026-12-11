@@ -1294,8 +1294,58 @@ test('Lightweight curriculumMeta matches live datasets exactly', async () => {
   ]);
 });
 
+test('Regression: 一歩 uses いっぽ and 日中 uses にっちゅう without split kanji readings', () => {
+  const w205 = KOTOBA_LIST.find((w) => w.id === 'w205');
+  assert.ok(w205 && w205.collocationsRuby, 'Missing w205 collocationsRuby');
+  assert.equal(w205.collocationsRuby[1], '<ruby>一歩<rt>いっぽ</rt></ruby>も<ruby>譲<rt>ゆず</rt></ruby>らない');
+  assert.equal(stripRubyHtml(w205.collocationsRuby[1]), '一歩も譲らない');
 
+  const clz2 = N2_CLOZE_PASSAGES.find((p) => p.id === 'clz2');
+  assert.ok(clz2, 'Missing N2_CLOZE_PASSAGES clz2');
+  assert.ok(
+    clz2.body.includes('<ruby>日中<rt>にっちゅう</rt></ruby>の<ruby>集中<rt>しゅうちゅう</rt></ruby><ruby>力<rt>りょく</rt></ruby>'),
+    `clz2 must use <ruby>日中<rt>にっちゅう</rt></ruby>, got: ${clz2.body}`
+  );
+  assert.ok(!clz2.body.includes('<ruby>日<rt>にち</rt></ruby><ruby>中<rt>ちゅう</rt></ruby>'));
 
+  const onoIppo = ONOMATOPOEIA_LIST.find((o) => o.ex.includes('一歩間違えれば'));
+  assert.ok(onoIppo, 'Missing onomatopoeia item with 一歩間違えれば');
+  assert.ok(onoIppo.exRuby.includes('<ruby>一歩<rt>いっぽ</rt></ruby>'));
 
-
-
+  // Globally forbid split <ruby>一<rt>いち</rt></ruby><ruby>歩<rt>ほ</rt></ruby> and <ruby>日<rt>にち</rt></ruby><ruby>中<rt>ちゅう</rt></ruby>
+  const allRubyFields: string[] = [
+    ...KANJI_VOCAB.flatMap((k) => [k.exRuby, ...(k.collocationsRuby || [])]),
+    ...KOTOBA_LIST.flatMap((w) => [w.exRuby, w.ex2Ruby || '', ...(w.collocationsRuby || [])]),
+    ...BUNPOU_LIST.flatMap((b) => [b.ex, b.ex2 || '']),
+    ...ONOMATOPOEIA_LIST.flatMap((o) => [o.exRuby, ...(o.collocationsRuby || [])]),
+    ...DOKKAI_PASSAGES.flatMap((p) => [
+      p.titleRuby || '',
+      ...p.paras,
+      ...(p.parasB || []),
+      ...p.qs.flatMap((q) => [q.q, q.d, ...q.opts]),
+    ]),
+    ...LISTENING_QUESTIONS.flatMap((l) => [
+      l.situation,
+      l.q,
+      l.d,
+      ...l.opts,
+      ...l.lines.map((ln) => ln.ruby),
+    ]),
+    ...N2_CLOZE_PASSAGES.map((p) => p.body),
+    ...N2_USAGE_LIST.flatMap((u) => u.opts),
+    ...N2_PARAPHRASE_LIST.flatMap((p) => [p.sentenceRuby, ...p.opts]),
+    ...N2_GOKEISEI_LIST.map((g) => g.sentenceRuby),
+    ...COMPOUND_VERBS.map((v) => v.exRuby),
+    ...CONFUSABLE_KANJI.flatMap((ck) => [ck.quiz.q, ck.quiz.d]),
+    ...DIAGNOSTIC_BANK.flatMap((q) => [q.q, q.d, ...q.opts]),
+    ...PRACTICE_QUESTIONS.flatMap((q) => [q.q, q.d, ...(q.opts || [])]),
+    ...KONTRAS_GROUPS.flatMap((g) => [
+      ...g.items.map(([, , ex]) => ex),
+      ...g.quiz.flatMap((q) => [q.q, q.d, ...q.opts]),
+    ]),
+  ];
+  for (const field of allRubyFields) {
+    assert.ok(!field.includes('<ruby>一<rt>いち</rt></ruby><ruby>歩<rt>ほ</rt></ruby>'), `Split 一歩 found: ${field}`);
+    assert.ok(!field.includes('<ruby>日<rt>にち</rt></ruby><ruby>中<rt>ちゅう</rt></ruby>'), `Split 日中 found: ${field}`);
+  }
+});
